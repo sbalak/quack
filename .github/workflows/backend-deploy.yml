@@ -1,0 +1,38 @@
+﻿name: Backend deploy (ACA)
+
+# Manual only until OIDC secrets, ACR, and PROD migration procedure are reviewed.
+# Never runs database migrations.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.QUACKAPI_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.QUACKAPI_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.QUACKAPI_AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push to ACR / deploy Container App
+        uses: azure/container-apps-deploy-action@v2
+        with:
+          appSourcePath: ${{ github.workspace }}/backend
+          registryUrl: quackregistrysid.azurecr.io
+          registryUsername: ${{ secrets.QUACKAPI_REGISTRY_USERNAME }}
+          registryPassword: ${{ secrets.QUACKAPI_REGISTRY_PASSWORD }}
+          containerAppName: quack-api
+          resourceGroup: quack-rg
+          imageToBuild: quackregistrysid.azurecr.io/quack-api:${{ github.sha }}
+
+      # Database migrations against production are intentionally manual.

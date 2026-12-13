@@ -1,0 +1,47 @@
+{
+  "routes": [
+    {
+      "route": "/_expo/static/*",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      }
+    },
+    {
+      "route": "/assets/*",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      }
+    },
+    {
+      "route": "/index.html",
+      "headers": {
+        "Cache-Control": "no-cache"
+      }
+    },
+    {
+      "route": "/",
+      "headers": {
+        "Cache-Control": "no-cache"
+      }
+    }
+  ],
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": [
+      "/_expo/*",
+      "/assets/*",
+      "*.js",
+      "*.css",
+      "*.png",
+      "*.svg",
+      "*.ico",
+      "*.ttf",
+      "*.woff",
+      "*.woff2",
+      "*.json"
+    ]
+  },
+  "globalHeaders": {
+    "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet"
+  }
+}

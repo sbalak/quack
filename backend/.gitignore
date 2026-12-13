@@ -1,0 +1,17 @@
+# Environment and secrets
+.env
+.env.*
+
+# Build artifacts
+*.exe
+bin/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

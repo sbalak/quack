@@ -1,0 +1,10 @@
+﻿{
+  "folders": [
+    { "path": "backend", "name": "backend — Go API + migrations" },
+    { "path": "mobile", "name": "mobile — Expo app" },
+    { "path": "docs", "name": "docs — architecture & development" },
+    { "path": "infrastructure", "name": "infrastructure — Azure / IaC" },
+    { "path": ".github/workflows", "name": "ci — GitHub Actions" }
+  ],
+  "settings": {}
+}

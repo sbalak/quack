@@ -1,0 +1,9 @@
+.git
+.gitignore
+.env
+.env.*
+*.exe
+bin/
+README.md
+.DS_Store
+Thumbs.db
