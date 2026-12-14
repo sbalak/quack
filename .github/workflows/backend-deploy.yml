@@ -1,7 +1,7 @@
 ﻿name: Backend deploy (ACA)
 
-# Manual only until OIDC secrets, ACR, and PROD migration procedure are reviewed.
-# Never runs database migrations.
+# Manual production deploy. Never runs database migrations.
+# Auth is GitHub OIDC into Azure. ACR push uses az acr login, not a registry password.
 
 on:
   workflow_dispatch:
@@ -24,15 +24,31 @@ jobs:
           tenant-id: ${{ secrets.QUACKAPI_AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.QUACKAPI_AZURE_SUBSCRIPTION_ID }}
 
-      - name: Build and push to ACR / deploy Container App
-        uses: azure/container-apps-deploy-action@v2
-        with:
-          appSourcePath: ${{ github.workspace }}/backend
-          registryUrl: quackregistrysid.azurecr.io
-          registryUsername: ${{ secrets.QUACKAPI_REGISTRY_USERNAME }}
-          registryPassword: ${{ secrets.QUACKAPI_REGISTRY_PASSWORD }}
-          containerAppName: quack-api
-          resourceGroup: quack-rg
-          imageToBuild: quackregistrysid.azurecr.io/quack-api:${{ github.sha }}
+      - name: Build and push image with ACR login
+        run: |
+          set -euo pipefail
+          az acr login --name quackregistrysid
+          IMAGE="quackregistrysid.azurecr.io/quack-api:${GITHUB_SHA}"
+          docker build -t "$IMAGE" ./backend
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Update Container App quack-api
+        run: |
+          set -euo pipefail
+          CONTAINER=$(az containerapp show \
+            --name quack-api \
+            --resource-group quack-rg \
+            --query "properties.template.containers[0].name" \
+            --output tsv)
+          if [ -z "$CONTAINER" ] || [ "$CONTAINER" = "null" ]; then
+            echo "Container App quack-api has no container to update" >&2
+            exit 1
+          fi
+          az containerapp update \
+            --name quack-api \
+            --resource-group quack-rg \
+            --container-name "$CONTAINER" \
+            --image "$IMAGE"
 
       # Database migrations against production are intentionally manual.
