@@ -1,5 +1,5 @@
 ﻿# Quack local DEV launcher.
-# Migrates, then starts API + Expo.
+# Starts LocalDB, migrates, then starts API + Expo.
 # Closing this window (or Ctrl+C) stops every child process.
 
 $ErrorActionPreference = 'Stop'
@@ -7,7 +7,6 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Server = Join-Path $Root 'backend'
 $Client = Join-Path $Root 'mobile'
 $PidFile = Join-Path $env:TEMP 'quack-dev-pids.txt'
-$LocalDatabaseUrl = 'postgres://quack:quack@localhost:5432/quack?sslmode=disable'
 
 function Write-Banner {
   Write-Host ''
@@ -16,7 +15,7 @@ function Write-Banner {
   Write-Host '========================================' -ForegroundColor Cyan
   Write-Host ' API (Go)            http://localhost:8080'
   Write-Host ' Expo / client       http://localhost:8081  (Metro; phone via QR)'
-  Write-Host ' Database            localhost:5432 / quack'
+  Write-Host ' Database            (localdb)\MSSQLLocalDB / quack-db'
   Write-Host ' Close this window or Ctrl+C to stop everything.'
   Write-Host ' Do not run alongside.bat at the same time (ports 8080/8081).'
   Write-Host '========================================' -ForegroundColor Cyan
@@ -42,20 +41,6 @@ function Stop-Tracked {
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
   }
   Stop-PortListeners -Ports @(8080, 8081)
-}
-
-function Test-PostgresReachable {
-  $client = New-Object System.Net.Sockets.TcpClient
-  try {
-    $async = $client.BeginConnect('127.0.0.1', 5432, $null, $null)
-    $ok = $async.AsyncWaitHandle.WaitOne(2000, $false)
-    if (-not $ok -or -not $client.Connected) {
-      throw 'connect timed out'
-    }
-    $client.EndConnect($async) | Out-Null
-  } finally {
-    $client.Close()
-  }
 }
 
 function Start-TrackedProcess {
@@ -94,13 +79,12 @@ $null = Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { } -E
 try {
   Write-Banner
 
-  Write-Host 'Checking Postgres on localhost:5432…'
-  try {
-    Test-PostgresReachable
-  } catch {
-    throw "Postgres is not reachable on localhost:5432. Start local Postgres (db quack, user quack) and retry."
-  }
-  Write-Host 'Postgres reachable.' -ForegroundColor Green
+  Write-Host 'Starting LocalDB…'
+  & sqllocaldb start MSSQLLocalDB | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "sqllocaldb start MSSQLLocalDB failed ($LASTEXITCODE)" }
+  & sqlcmd -S '(localdb)\MSSQLLocalDB' -E -Q "IF DB_ID(N'quack-db') IS NULL CREATE DATABASE [quack-db];" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "create quack-db failed ($LASTEXITCODE)" }
+  Write-Host 'LocalDB ready.' -ForegroundColor Green
 
   Write-Host 'Applying migrations…'
   Push-Location $Server
@@ -113,7 +97,6 @@ try {
       }
     }
     $env:APP_ENV = 'development'
-    $env:DATABASE_URL = $LocalDatabaseUrl
     & go run ./cmd/migrate
     if ($LASTEXITCODE -ne 0) { throw "migrate failed ($LASTEXITCODE)" }
   } finally {
@@ -121,9 +104,8 @@ try {
   }
 
   Start-TrackedProcess -Name 'API' -WorkingDirectory $Server -FilePath 'go' -ArgumentList @('run', './cmd/quack') -Environment @{
-    APP_ENV      = 'development'
-    DATABASE_URL = $LocalDatabaseUrl
-    PORT         = '8080'
+    APP_ENV = 'development'
+    PORT    = '8080'
   }
   Start-TrackedProcess -Name 'Expo' -WorkingDirectory $Client -FilePath 'npx' -ArgumentList @('expo', 'start', '--port', '8081') -Environment @{
     EXPO_PUBLIC_API_URL = 'http://localhost:8080'

@@ -43,9 +43,9 @@ type memAuthStore struct {
 	mu       sync.Mutex
 	now      func() time.Time
 	seq      int
-	users    map[string]*memUser      // by id
-	byEmail  map[string]string        // email -> id
-	sessions map[string]memSession    // token_hash -> session
+	users    map[string]*memUser   // by id
+	byEmail  map[string]string     // email -> id
+	sessions map[string]memSession // token_hash -> session
 	lines    map[string][]store.Line
 	members  map[string]memBookMember // member_user_id -> membership
 }

@@ -2,11 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -50,13 +48,13 @@ type SharingInfo struct {
 func (s *Store) ResolveBook(ctx context.Context, user User) (BookInfo, error) {
 	var ownerID, ownerEmail string
 	err := s.pool.QueryRow(ctx, `
-		SELECT o.id::text, o.email
+		SELECT LOWER(CONVERT(varchar(36), o.id)), o.email
 		FROM book_members bm
 		JOIN users o ON o.id = bm.owner_user_id
-		WHERE bm.member_user_id = $1`,
+		WHERE bm.member_user_id = ?`,
 		user.ID,
 	).Scan(&ownerID, &ownerEmail)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return BookInfo{
 			OwnerID:    user.ID,
 			OwnerEmail: user.Email,
@@ -76,13 +74,13 @@ func (s *Store) ResolveBook(ctx context.Context, user User) (BookInfo, error) {
 // GetSharing returns the caller's sharing state: members (for owners) or sharedBook (for members).
 func (s *Store) GetSharing(ctx context.Context, userID string) (SharingInfo, error) {
 	out := SharingInfo{Members: []BookMember{}}
-	err := s.txReadOnly(ctx, func(tx pgx.Tx) error {
+	err := s.txReadOnly(ctx, func(tx sqlTx) error {
 		var ownerID, ownerEmail string
 		err := tx.QueryRow(ctx, `
-			SELECT o.id::text, o.email
+			SELECT LOWER(CONVERT(varchar(36), o.id)), o.email
 			FROM book_members bm
 			JOIN users o ON o.id = bm.owner_user_id
-			WHERE bm.member_user_id = $1`,
+			WHERE bm.member_user_id = ?`,
 			userID,
 		).Scan(&ownerID, &ownerEmail)
 		if err == nil {
@@ -92,15 +90,15 @@ func (s *Store) GetSharing(ctx context.Context, userID string) (SharingInfo, err
 			}
 			return nil
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 
 		rows, err := tx.Query(ctx, `
-			SELECT u.id::text, u.email, bm.created_at
+			SELECT LOWER(CONVERT(varchar(36), u.id)), u.email, bm.created_at
 			FROM book_members bm
 			JOIN users u ON u.id = bm.member_user_id
-			WHERE bm.owner_user_id = $1
+			WHERE bm.owner_user_id = ?
 			ORDER BY bm.created_at, bm.member_user_id`,
 			userID,
 		)
@@ -129,7 +127,7 @@ func (s *Store) AddBookMember(ctx context.Context, ownerUserID, rawEmail string)
 	}
 
 	var out BookMember
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		// Reject members immediately before revealing whether target email exists.
 		if isMember, err := isBookMemberTx(ctx, tx, ownerUserID); err != nil {
 			return err
@@ -139,12 +137,12 @@ func (s *Store) AddBookMember(ctx context.Context, ownerUserID, rawEmail string)
 
 		var targetID, targetEmail string
 		err := tx.QueryRow(ctx, `
-			SELECT id::text, email
+			SELECT LOWER(CONVERT(varchar(36), id)), email
 			FROM users
-			WHERE email = $1`,
+			WHERE email = ?`,
 			email,
 		).Scan(&targetID, &targetEmail)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return notFound(ErrMemberNotFound)
 		}
 		if err != nil {
@@ -156,11 +154,10 @@ func (s *Store) AddBookMember(ctx context.Context, ownerUserID, rawEmail string)
 
 		// Lock both users in deterministic UUID order to prevent concurrent membership cycles or duplicates.
 		rows, err := tx.Query(ctx, `
-			SELECT id::text
-			FROM users
-			WHERE id IN ($1, $2)
-			ORDER BY id
-			FOR UPDATE`,
+			SELECT LOWER(CONVERT(varchar(36), id))
+			FROM users WITH (UPDLOCK, ROWLOCK)
+			WHERE id IN (?, ?)
+			ORDER BY id`,
 			ownerUserID, targetID,
 		)
 		if err != nil {
@@ -203,9 +200,9 @@ func (s *Store) AddBookMember(ctx context.Context, ownerUserID, rawEmail string)
 		// Check whether target is already a member of this or another book.
 		var existingOwner string
 		err = tx.QueryRow(ctx, `
-			SELECT owner_user_id::text
+			SELECT LOWER(CONVERT(varchar(36), owner_user_id))
 			FROM book_members
-			WHERE member_user_id = $1`,
+			WHERE member_user_id = ?`,
 			targetID,
 		).Scan(&existingOwner)
 		if err == nil {
@@ -214,45 +211,33 @@ func (s *Store) AddBookMember(ctx context.Context, ownerUserID, rawEmail string)
 			}
 			return conflict(ErrAlreadySharesAnotherBook)
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 
 		// Check whether target is an owner who already has members of their own.
 		var one int
 		err = tx.QueryRow(ctx, `
-			SELECT 1
-			FROM book_members
-			WHERE owner_user_id = $1
-			LIMIT 1`,
+			SELECT TOP 1 1			FROM book_members			WHERE owner_user_id = ?`,
 			targetID,
 		).Scan(&one)
 		if err == nil {
 			return conflict(ErrAlreadySharesAnotherBook)
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 
 		var addedAt time.Time
 		err = tx.QueryRow(ctx, `
 			INSERT INTO book_members (owner_user_id, member_user_id)
-			VALUES ($1, $2)
-			RETURNING created_at`,
+			OUTPUT INSERTED.created_at
+			VALUES (?, ?)`,
 			ownerUserID, targetID,
 		).Scan(&addedAt)
 		if err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) {
-				if pgErr.Code == "23505" {
-					if pgErr.ConstraintName == "book_members_pkey" {
-						return conflict(ErrAlreadyHasAccess)
-					}
-					return conflict(ErrAlreadySharesAnotherBook)
-				}
-				if pgErr.Code == "23514" {
-					return bad(ErrAlreadyOwnBook)
-				}
+			if isUniqueViolation(err) {
+				return conflict(ErrAlreadySharesAnotherBook)
 			}
 			return err
 		}
@@ -269,7 +254,7 @@ func (s *Store) AddBookMember(ctx context.Context, ownerUserID, rawEmail string)
 
 // RemoveBookMember removes memberUserID from ownerUserID's book.
 func (s *Store) RemoveBookMember(ctx context.Context, ownerUserID, memberUserID string) error {
-	return s.tx(ctx, func(tx pgx.Tx) error {
+	return s.tx(ctx, func(tx sqlTx) error {
 		if isMember, err := isBookMemberTx(ctx, tx, ownerUserID); err != nil {
 			return err
 		} else if isMember {
@@ -280,7 +265,7 @@ func (s *Store) RemoveBookMember(ctx context.Context, ownerUserID, memberUserID 
 		}
 		tag, err := tx.Exec(ctx, `
 			DELETE FROM book_members
-			WHERE owner_user_id = $1 AND member_user_id = $2`,
+			WHERE owner_user_id = ? AND member_user_id = ?`,
 			ownerUserID, memberUserID,
 		)
 		if err != nil {
@@ -295,24 +280,28 @@ func (s *Store) RemoveBookMember(ctx context.Context, ownerUserID, memberUserID 
 
 // LeaveSharedBook removes memberUserID's own membership from a shared book.
 func (s *Store) LeaveSharedBook(ctx context.Context, memberUserID string) error {
-	tag, err := s.pool.Exec(ctx, `
+	res, err := s.pool.Exec(ctx, `
 		DELETE FROM book_members
-		WHERE member_user_id = $1`,
+		WHERE member_user_id = ?`,
 		memberUserID,
 	)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return missing()
 	}
 	return nil
 }
 
-func isBookMemberTx(ctx context.Context, tx pgx.Tx, userID string) (bool, error) {
+func isBookMemberTx(ctx context.Context, tx sqlTx, userID string) (bool, error) {
 	var one int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM book_members WHERE member_user_id = $1`, userID).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := tx.QueryRow(ctx, `SELECT 1 FROM book_members WHERE member_user_id = ?`, userID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {

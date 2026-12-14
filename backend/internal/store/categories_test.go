@@ -3,37 +3,24 @@ package store
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
-	"quack/server/internal/db"
 	"quack/server/internal/money"
 )
 
 func TestEnsureDefaultCategoriesAndCreate(t *testing.T) {
-	dbURL := os.Getenv("QUACK_TEST_DATABASE_URL")
-	if dbURL == "" {
-		t.Skip("QUACK_TEST_DATABASE_URL not set")
-	}
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, dbURL)
-	if err != nil {
-		t.Fatalf("db.Connect: %v", err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	pool := testPool(t)
 
 	now := time.Now().UTC().Truncate(time.Second)
 	st := New(pool)
 	st.now = func() time.Time { return now }
 
 	email := "category-seed-e2e@quack.local"
-	_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, email)
+	_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = ?`, email)
 	hashBytes, err := bcrypt.GenerateFromPassword([]byte("category-secret-123"), BcryptCost)
 	if err != nil {
 		t.Fatalf("bcrypt: %v", err)

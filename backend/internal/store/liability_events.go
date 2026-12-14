@@ -2,10 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"quack/server/internal/money"
 	"quack/server/internal/plan"
@@ -276,9 +272,9 @@ func (s *Store) CreateLiabilityEvent(ctx context.Context, userID, liabilityID st
 	}
 	now := s.clock()
 	var result LiabilityEventResult
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		loan, err := scanLiability(tx.QueryRow(ctx, `
-			SELECT `+liabilityCols+` FROM liabilities WHERE id = $1 AND user_id = $2 FOR UPDATE`, liabilityID, userID))
+			SELECT `+liabilityCols+` FROM liabilities WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, liabilityID, userID))
 		if err != nil {
 			return err
 		}
@@ -292,32 +288,31 @@ func (s *Store) CreateLiabilityEvent(ctx context.Context, userID, liabilityID st
 				amount, principal_amount, interest_amount,
 				rate_after, emi_after, recalc_mode, balance_after, note
 			)
+			OUTPUT `+insertedCols(liabilityEventCols)+`
 			VALUES (
-				$1, $2, $3, $4, $5::date, $6,
-				$7::numeric, $8::numeric, $9::numeric,
-				$10::numeric, $11::numeric, $12, $13::numeric, $14
-			)
-			RETURNING `+liabilityEventCols,
+				?, ?, ?, ?, ?, ?,
+				?, ?, ?,
+				?, ?, ?, ?, ?
+			)`,
 			id, userID, liabilityID, ev.EventType, ev.EffectiveDate, nullableText(ev.BillingMonth),
 			ev.Amount.String(), ev.PrincipalAmount.String(), ev.InterestAmount.String(),
 			ev.RateAfter, nullableMoney(ev.EMIAfter), nullableText(ev.RecalcMode), nullableMoney(ev.BalanceAfter), ev.Note)
 		savedEvent, err := scanLiabilityEvent(row)
 		if err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			if isUniqueViolation(err) {
 				return conflict("An EMI payment is already logged for " + ev.BillingMonth + ".")
 			}
 			return err
 		}
 		updatedLoan, err := scanLiability(tx.QueryRow(ctx, `
 			UPDATE liabilities
-			SET paid = $3::numeric, balance = $4::numeric, emi = $5::numeric, closed = $6,
-				interest_rate = $7::numeric, balance_as_of_month = $8, closed_month = $9,
-				updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+liabilityCols,
-			liabilityID, userID, nextLoan.Paid.String(), nextLoan.Balance.String(), nextLoan.EMI.String(), nextLoan.Closed,
-			nextLoan.InterestRate, nullableText(nextLoan.BalanceAsOfMonth), nullableText(nextLoan.ClosedMonth)))
+			SET paid = ?, balance = ?, emi = ?, closed = ?,
+				interest_rate = ?, balance_as_of_month = ?, closed_month = ?,
+				updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(liabilityCols)+`
+			WHERE id = ? AND user_id = ?`,
+			nextLoan.Paid.String(), nextLoan.Balance.String(), nextLoan.EMI.String(), nextLoan.Closed,
+			nextLoan.InterestRate, nullableText(nextLoan.BalanceAsOfMonth), nullableText(nextLoan.ClosedMonth), liabilityID, userID))
 		if err != nil {
 			return err
 		}
@@ -337,23 +332,23 @@ func (s *Store) DeleteLiabilityEvent(ctx context.Context, userID, liabilityID, e
 	}
 	now := s.clock()
 	var updatedLoan Liability
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		loan, err := scanLiability(tx.QueryRow(ctx, `
-			SELECT `+liabilityCols+` FROM liabilities WHERE id = $1 AND user_id = $2 FOR UPDATE`, liabilityID, userID))
+			SELECT `+liabilityCols+` FROM liabilities WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, liabilityID, userID))
 		if err != nil {
 			return err
 		}
 		deleted, err := scanLiabilityEvent(tx.QueryRow(ctx, `
 			DELETE FROM liability_events
-			WHERE id = $1 AND liability_id = $2 AND user_id = $3
-			RETURNING `+liabilityEventCols, eventID, liabilityID, userID))
+			OUTPUT `+deletedCols(liabilityEventCols)+`
+			WHERE id = ? AND liability_id = ? AND user_id = ?`, eventID, liabilityID, userID))
 		if err != nil {
 			return err
 		}
 		remaining, err := listRows(ctx, tx, `
 			SELECT `+liabilityEventCols+`
 			FROM liability_events
-			WHERE user_id = $1 AND liability_id = $2
+			WHERE user_id = ? AND liability_id = ?
 			ORDER BY effective_date DESC, created_at DESC, id`,
 			[]any{userID, liabilityID}, scanLiabilityEvent)
 		if err != nil {
@@ -366,18 +361,18 @@ func (s *Store) DeleteLiabilityEvent(ctx context.Context, userID, liabilityID, e
 		advanceAutoPaySince := deleted.EventType == "emi_payment" && loan.AutoPay && deleted.EffectiveDate != ""
 		updatedLoan, err = scanLiability(tx.QueryRow(ctx, `
 			UPDATE liabilities
-			SET paid = $3::numeric, balance = $4::numeric, emi = $5::numeric, closed = $6,
-				interest_rate = $7::numeric, balance_as_of_month = $8, closed_month = $9,
+			SET paid = ?, balance = ?, emi = ?, closed = ?,
+				interest_rate = ?, balance_as_of_month = ?, closed_month = ?,
 				auto_pay_since = CASE
-					WHEN $10 THEN GREATEST(COALESCE(auto_pay_since, $11::date), $11::date)
+					WHEN ? = 1 THEN CASE WHEN auto_pay_since IS NULL OR auto_pay_since < ? THEN ? ELSE auto_pay_since END
 					ELSE auto_pay_since
 				END,
-				updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+liabilityCols,
-			liabilityID, userID, nextLoan.Paid.String(), nextLoan.Balance.String(), nextLoan.EMI.String(), nextLoan.Closed,
+				updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(liabilityCols)+`
+			WHERE id = ? AND user_id = ?`,
+			nextLoan.Paid.String(), nextLoan.Balance.String(), nextLoan.EMI.String(), nextLoan.Closed,
 			nextLoan.InterestRate, nullableText(nextLoan.BalanceAsOfMonth), nullableText(nextLoan.ClosedMonth),
-			advanceAutoPaySince, nullableText(deleted.EffectiveDate)))
+			advanceAutoPaySince, nullableText(deleted.EffectiveDate), nullableText(deleted.EffectiveDate), liabilityID, userID))
 		if err != nil {
 			return err
 		}

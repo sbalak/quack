@@ -1,4 +1,5 @@
-// Command quack is the API process: load config, connect to Postgres, optionally migrate, serve HTTP.
+// Command quack is the API process: load config, connect to SQL Server, serve HTTP.
+// Schema changes are applied by cmd/migrate, not on API start.
 package main
 
 import (
@@ -11,10 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"quack/server/internal/config"
-	"quack/server/internal/db"
+	"quack/server/internal/database"
 	"quack/server/internal/httpapi"
 )
 
@@ -27,21 +26,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := connect(ctx, cfg.DatabaseURL)
+	if err := database.EnsureLocalDatabase(ctx, cfg); err != nil {
+		slog.Error("database", "err", err)
+		os.Exit(1)
+	}
+
+	pool, err := connect(ctx, cfg)
 	if err != nil {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
-
-	if cfg.IsDevelopment() {
-		if err := db.Migrate(ctx, pool); err != nil {
-			slog.Error("migrate", "err", err)
-			os.Exit(1)
-		}
-	} else {
-		slog.Info("skipping auto-migrate; run cmd/migrate explicitly to promote schema", "appEnv", cfg.AppEnv)
-	}
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -57,18 +52,17 @@ func main() {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	slog.Info("listening", "port", cfg.Port, "appEnv", cfg.AppEnv)
+	slog.Info("listening", "port", cfg.Port, "appEnv", cfg.AppEnv, "database", cfg.SQLServerDatabase)
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("server", "err", err)
 		os.Exit(1)
 	}
 }
 
-// connect retries for a few seconds so a local Postgres that is still starting can be reached.
-func connect(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+func connect(ctx context.Context, cfg config.Config) (*database.Pool, error) {
 	var last error
 	for attempt := 1; attempt <= 10; attempt++ {
-		pool, err := db.Connect(ctx, databaseURL)
+		pool, err := database.NewPool(ctx, cfg)
 		if err == nil {
 			return pool, nil
 		}

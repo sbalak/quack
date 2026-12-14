@@ -2,11 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sort"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"quack/server/internal/plan"
 )
@@ -131,13 +130,11 @@ func (s *Store) postDueAutoPays(ctx context.Context, userID string, loanIDs, car
 	todayIST := plan.TodayIST(now)
 
 	var updated Book
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		for _, loanID := range ids {
 			loan, err := scanLiability(tx.QueryRow(ctx, `
 				SELECT `+liabilityCols+`
-				FROM liabilities
-				WHERE id = $1 AND user_id = $2
-				FOR UPDATE`, loanID, userID))
+				FROM liabilities WITH (UPDLOCK, ROWLOCK)				WHERE id = ? AND user_id = ?`, loanID, userID))
 			if err != nil {
 				var stErr *Error
 				if errors.As(err, &stErr) && stErr.Status == 404 {
@@ -149,7 +146,7 @@ func (s *Store) postDueAutoPays(ctx context.Context, userID string, loanIDs, car
 			existingEvents, err := listRows(ctx, tx, `
 				SELECT `+liabilityEventCols+`
 				FROM liability_events
-				WHERE user_id = $1 AND liability_id = $2 AND event_type = 'emi_payment'`,
+				WHERE user_id = ? AND liability_id = ? AND event_type = 'emi_payment'`,
 				[]any{userID, loanID}, scanLiabilityEvent)
 			if err != nil {
 				return err
@@ -183,20 +180,19 @@ func (s *Store) postDueAutoPays(ctx context.Context, userID string, loanIDs, car
 						amount, principal_amount, interest_amount,
 						rate_after, emi_after, recalc_mode, balance_after, note
 					)
-					VALUES (
-						$1, $2, $3, $4, $5::date, $6,
-						$7::numeric, $8::numeric, $9::numeric,
-						$10::numeric, $11::numeric, $12, $13::numeric, $14
-					)
-					ON CONFLICT (user_id, liability_id, billing_month)
-						WHERE event_type = 'emi_payment' AND billing_month IS NOT NULL
-					DO NOTHING
-					RETURNING id::text`,
+					OUTPUT LOWER(CONVERT(varchar(36), INSERTED.id))
+					SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+					WHERE NOT EXISTS (
+						SELECT 1 FROM liability_events
+						WHERE user_id = ? AND liability_id = ? AND billing_month = ?
+						  AND event_type = 'emi_payment' AND billing_month IS NOT NULL
+					)`,
 					eventID, userID, loanID, ev.EventType, ev.EffectiveDate, nullableText(ev.BillingMonth),
 					ev.Amount.String(), ev.PrincipalAmount.String(), ev.InterestAmount.String(),
 					ev.RateAfter, nullableMoney(ev.EMIAfter), nullableText(ev.RecalcMode), nullableMoney(ev.BalanceAfter), ev.Note,
+					userID, loanID, nullableText(ev.BillingMonth),
 				).Scan(&insertedID)
-				if errors.Is(err, pgx.ErrNoRows) {
+				if errors.Is(err, sql.ErrNoRows) {
 					continue
 				}
 				if err != nil {
@@ -213,12 +209,12 @@ func (s *Store) postDueAutoPays(ctx context.Context, userID string, loanIDs, car
 			if changed {
 				if _, err := tx.Exec(ctx, `
 					UPDATE liabilities
-					SET paid = $3::numeric, balance = $4::numeric, emi = $5::numeric, closed = $6,
-						interest_rate = $7::numeric, balance_as_of_month = $8, closed_month = $9,
-						updated_at = now()
-					WHERE id = $1 AND user_id = $2`,
-					loanID, userID, current.Paid.String(), current.Balance.String(), current.EMI.String(), current.Closed,
-					current.InterestRate, nullableText(current.BalanceAsOfMonth), nullableText(current.ClosedMonth)); err != nil {
+					SET paid = ?, balance = ?, emi = ?, closed = ?,
+						interest_rate = ?, balance_as_of_month = ?, closed_month = ?,
+						updated_at = SYSUTCDATETIME()
+					WHERE id = ? AND user_id = ?`,
+					current.Paid.String(), current.Balance.String(), current.EMI.String(), current.Closed,
+					current.InterestRate, nullableText(current.BalanceAsOfMonth), nullableText(current.ClosedMonth), loanID, userID); err != nil {
 					return err
 				}
 				if err := recordBalance(ctx, tx, userID, "liability", loanID, "balance", current.Balance, &startBalance, now, "auto_pay"); err != nil {

@@ -2,10 +2,7 @@ package store
 
 import (
 	"context"
-	"errors"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"quack/server/internal/money"
 	"quack/server/internal/plan"
@@ -13,7 +10,7 @@ import (
 
 // recordBalance appends export history. GET /v1/books does not read these tables.
 // An unchanged amount writes nothing.
-func recordBalance(ctx context.Context, tx pgx.Tx, userID, entityType, entityID, field string, amount money.Money, previous *money.Money, at time.Time, source string) error {
+func recordBalance(ctx context.Context, tx sqlTx, userID, entityType, entityID, field string, amount money.Money, previous *money.Money, at time.Time, source string) error {
 	if previous != nil && previous.Equal(amount) {
 		return nil
 	}
@@ -23,7 +20,7 @@ func recordBalance(ctx context.Context, tx pgx.Tx, userID, entityType, entityID,
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO balance_events (user_id, entity_type, entity_id, field, amount, previous_amount, recorded_at, source)
-		VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7, $8)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		userID, entityType, entityID, field, amount.String(), prev, at.UTC(), source); err != nil {
 		return err
 	}
@@ -36,10 +33,17 @@ func recordBalance(ctx context.Context, tx pgx.Tx, userID, entityType, entityID,
 	}
 	for _, period := range periods {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO period_rollups (user_id, period, period_kind, entity_type, entity_id, metric, amount, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8)
-			ON CONFLICT (user_id, period, period_kind, entity_type, entity_id, metric)
-			DO UPDATE SET amount = EXCLUDED.amount, updated_at = EXCLUDED.updated_at`,
+			MERGE period_rollups AS t
+			USING (SELECT ? AS user_id, ? AS period, ? AS period_kind, ? AS entity_type, ? AS entity_id, ? AS metric) AS s
+			ON t.user_id = s.user_id AND t.period = s.period AND t.period_kind = s.period_kind
+			   AND t.entity_type = s.entity_type AND t.entity_id = s.entity_id AND t.metric = s.metric
+			WHEN MATCHED THEN
+				UPDATE SET amount = ?, updated_at = ?
+			WHEN NOT MATCHED THEN
+				INSERT (user_id, period, period_kind, entity_type, entity_id, metric, amount, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+			userID, period.period, period.kind, entityType, entityID, field,
+			amount.String(), at.UTC(),
 			userID, period.period, period.kind, entityType, entityID, field, amount.String(), at.UTC()); err != nil {
 			return err
 		}
@@ -47,19 +51,19 @@ func recordBalance(ctx context.Context, tx pgx.Tx, userID, entityType, entityID,
 	return nil
 }
 
-func clearHistory(ctx context.Context, tx pgx.Tx, userID, entityType, entityID string) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM balance_events WHERE user_id = $1 AND entity_type = $2 AND entity_id = $3`, userID, entityType, entityID); err != nil {
+func clearHistory(ctx context.Context, tx sqlTx, userID, entityType, entityID string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM balance_events WHERE user_id = ? AND entity_type = ? AND entity_id = ?`, userID, entityType, entityID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM period_rollups WHERE user_id = $1 AND entity_type = $2 AND entity_id = $3`, userID, entityType, entityID)
+	_, err := tx.Exec(ctx, `DELETE FROM period_rollups WHERE user_id = ? AND entity_type = ? AND entity_id = ?`, userID, entityType, entityID)
 	return err
 }
 
 func listEvents(ctx context.Context, q querier, userID string) ([]BalanceEvent, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id::text, entity_type, entity_id::text, field, amount::text, previous_amount::text, recorded_at, source
+		SELECT LOWER(CONVERT(varchar(36), id)), entity_type, LOWER(CONVERT(varchar(36), entity_id)), field, amount, previous_amount, recorded_at, source
 		FROM balance_events
-		WHERE user_id = $1
+		WHERE user_id = ?
 		ORDER BY recorded_at DESC, id`, userID)
 	if err != nil {
 		return nil, err
@@ -92,9 +96,9 @@ func listEvents(ctx context.Context, q querier, userID string) ([]BalanceEvent, 
 
 func listRollups(ctx context.Context, q querier, userID string) ([]PeriodRollup, error) {
 	rows, err := q.Query(ctx, `
-		SELECT period, period_kind, entity_type, entity_id::text, metric, amount::text, updated_at
+		SELECT period, period_kind, entity_type, LOWER(CONVERT(varchar(36), entity_id)), metric, amount, updated_at
 		FROM period_rollups
-		WHERE user_id = $1
+		WHERE user_id = ?
 		ORDER BY period DESC, entity_type, entity_id`, userID)
 	if err != nil {
 		return nil, err
@@ -116,5 +120,3 @@ func listRollups(ctx context.Context, q querier, userID string) ([]PeriodRollup,
 	}
 	return out, rows.Err()
 }
-
-func noRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

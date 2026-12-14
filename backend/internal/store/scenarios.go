@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"quack/server/internal/plan"
 )
 
@@ -20,17 +18,17 @@ func (s *Store) CreateCard(ctx context.Context, userID string, in CreditCardInpu
 		return CreditCard{}, err
 	}
 	var out CreditCard
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		row := tx.QueryRow(ctx, `
 			INSERT INTO credit_cards (
 				id, user_id, name, card_limit, used, due_day, statement_day, min_pay, pay_mode, active,
 				interest_rate, lender, auto_pay, auto_pay_since
 			)
+			OUTPUT `+insertedCols(cardCols)+`
 			VALUES (
-				$1, $2, $3, $4::numeric, $5::numeric, $6, $7, $8::numeric, $9, $10,
-				$11::numeric, $12, $13, $14::date
-			)
-			RETURNING `+cardCols,
+				?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+				?, ?, ?, ?
+			)`,
 			id, userID, clean.Name, clean.Limit.String(), clean.Used.String(), clean.DueDay, clean.StatementDay,
 			clean.MinPay.String(), clean.PayMode, clean.Active,
 			clean.InterestRate, clean.Lender, clean.AutoPay, nullableText(clean.AutoPaySince))
@@ -50,9 +48,9 @@ func (s *Store) UpdateCard(ctx context.Context, userID, id string, in CreditCard
 	}
 	now := s.clock()
 	var out CreditCard
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		existing, err := scanCard(tx.QueryRow(ctx, `
-			SELECT `+cardCols+` FROM credit_cards WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, userID))
+			SELECT `+cardCols+` FROM credit_cards WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, id, userID))
 		if err != nil {
 			return err
 		}
@@ -62,15 +60,15 @@ func (s *Store) UpdateCard(ctx context.Context, userID, id string, in CreditCard
 		}
 		row := tx.QueryRow(ctx, `
 			UPDATE credit_cards
-			SET name = $3, card_limit = $4::numeric, used = $5::numeric, due_day = $6, statement_day = $7,
-				min_pay = $8::numeric, pay_mode = $9, active = $10,
-				interest_rate = $11::numeric, lender = $12, auto_pay = $13, auto_pay_since = $14::date,
-				updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+cardCols,
-			id, userID, clean.Name, clean.Limit.String(), clean.Used.String(), clean.DueDay, clean.StatementDay,
+			SET name = ?, card_limit = ?, used = ?, due_day = ?, statement_day = ?,
+				min_pay = ?, pay_mode = ?, active = ?,
+				interest_rate = ?, lender = ?, auto_pay = ?, auto_pay_since = ?,
+				updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(cardCols)+`
+			WHERE id = ? AND user_id = ?`,
+			clean.Name, clean.Limit.String(), clean.Used.String(), clean.DueDay, clean.StatementDay,
 			clean.MinPay.String(), clean.PayMode, clean.Active,
-			clean.InterestRate, clean.Lender, clean.AutoPay, nullableText(clean.AutoPaySince))
+			clean.InterestRate, clean.Lender, clean.AutoPay, nullableText(clean.AutoPaySince), id, userID)
 		out, err = scanCard(row)
 		if err != nil {
 			return err
@@ -82,7 +80,22 @@ func (s *Store) UpdateCard(ctx context.Context, userID, id string, in CreditCard
 }
 
 func (s *Store) DeleteCard(ctx context.Context, userID, id string) error {
-	return s.deleteEntity(ctx, userID, id, "credit_card", `DELETE FROM credit_cards WHERE id = $1 AND user_id = $2`)
+	if !ValidID(id) {
+		return missing()
+	}
+	return s.tx(ctx, func(tx sqlTx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM credit_card_events WHERE user_id = ? AND credit_card_id = ?`, userID, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM credit_cards WHERE id = ? AND user_id = ?`, id, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return missing()
+		}
+		return clearHistory(ctx, tx, userID, "credit_card", id)
+	})
 }
 
 func (s *Store) CreateScenario(ctx context.Context, userID string, in ScenarioInput) (Scenario, error) {
@@ -95,16 +108,16 @@ func (s *Store) CreateScenario(ctx context.Context, userID string, in ScenarioIn
 		return Scenario{}, err
 	}
 	var out Scenario
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		if in.Pinned {
-			if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = false, updated_at = now() WHERE user_id = $1 AND pinned`, userID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = 0, updated_at = SYSUTCDATETIME() WHERE user_id = ? AND pinned = 1`, userID); err != nil {
 				return err
 			}
 		}
 		row := tx.QueryRow(ctx, `
 			INSERT INTO scenarios (id, user_id, name, pinned)
-			VALUES ($1, $2, $3, $4)
-			RETURNING `+scenarioCols, id, userID, in.Name, in.Pinned)
+			OUTPUT `+insertedCols(scenarioCols)+`
+			VALUES (?, ?, ?, ?)`, id, userID, in.Name, in.Pinned)
 		var scanErr error
 		out, scanErr = scanScenario(row)
 		return scanErr
@@ -121,16 +134,16 @@ func (s *Store) UpdateScenario(ctx context.Context, userID, id string, in Scenar
 		return Scenario{}, err
 	}
 	var out Scenario
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		if in.Pinned {
-			if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = false, updated_at = now() WHERE user_id = $1 AND id <> $2 AND pinned`, userID, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = 0, updated_at = SYSUTCDATETIME() WHERE user_id = ? AND id <> ? AND pinned = 1`, userID, id); err != nil {
 				return err
 			}
 		}
 		row := tx.QueryRow(ctx, `
-			UPDATE scenarios SET name = $3, pinned = $4, updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+scenarioCols, id, userID, in.Name, in.Pinned)
+			UPDATE scenarios SET name = ?, pinned = ?, updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(scenarioCols)+`
+			WHERE id = ? AND user_id = ?`, in.Name, in.Pinned, id, userID)
 		var scanErr error
 		out, scanErr = scanScenario(row)
 		return scanErr
@@ -142,8 +155,11 @@ func (s *Store) DeleteScenario(ctx context.Context, userID, id string) error {
 	if !ValidID(id) {
 		return missing()
 	}
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM scenarios WHERE id = $1 AND user_id = $2`, id, userID)
+	return s.tx(ctx, func(tx sqlTx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM scenario_placements WHERE user_id = ? AND scenario_id = ?`, userID, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM scenarios WHERE id = ? AND user_id = ?`, id, userID)
 		if err != nil {
 			return err
 		}
@@ -159,14 +175,14 @@ func (s *Store) PinScenario(ctx context.Context, userID, id string) (Scenario, e
 		return Scenario{}, missing()
 	}
 	var out Scenario
-	err := s.tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = false, updated_at = now() WHERE user_id = $1 AND id <> $2 AND pinned`, userID, id); err != nil {
+	err := s.tx(ctx, func(tx sqlTx) error {
+		if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = 0, updated_at = SYSUTCDATETIME() WHERE user_id = ? AND id <> ? AND pinned = 1`, userID, id); err != nil {
 			return err
 		}
 		row := tx.QueryRow(ctx, `
-			UPDATE scenarios SET pinned = true, updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+scenarioCols, id, userID)
+			UPDATE scenarios SET pinned = 1, updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(scenarioCols)+`
+			WHERE id = ? AND user_id = ?`, id, userID)
 		var scanErr error
 		out, scanErr = scanScenario(row)
 		return scanErr
@@ -199,24 +215,24 @@ func (s *Store) ReplacePlacements(ctx context.Context, userID, scenarioID string
 		cleaned = append(cleaned, item)
 	}
 	out := []Placement{}
-	err := s.tx(ctx, func(tx pgx.Tx) error {
-		if err := requireRow(ctx, tx, `SELECT 1 FROM scenarios WHERE user_id = $1 AND id = $2`, userID, scenarioID); err != nil {
+	err := s.tx(ctx, func(tx sqlTx) error {
+		if err := requireRow(ctx, tx, `SELECT 1 FROM scenarios WHERE user_id = ? AND id = ?`, userID, scenarioID); err != nil {
 			return err
 		}
 		for _, item := range cleaned {
-			if err := requireRow(ctx, tx, `SELECT 1 FROM commitments WHERE user_id = $1 AND id = $2`, userID, item.CommitmentID); err != nil {
+			if err := requireRow(ctx, tx, `SELECT 1 FROM commitments WHERE user_id = ? AND id = ?`, userID, item.CommitmentID); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM scenario_placements WHERE user_id = $1 AND scenario_id = $2`, userID, scenarioID); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM scenario_placements WHERE user_id = ? AND scenario_id = ?`, userID, scenarioID); err != nil {
 			return err
 		}
 		for _, item := range cleaned {
 			var createdAt time.Time
 			if err := tx.QueryRow(ctx, `
 				INSERT INTO scenario_placements (user_id, scenario_id, commitment_id, month)
-				VALUES ($1, $2, $3, $4)
-				RETURNING created_at`, userID, scenarioID, item.CommitmentID, item.Month).Scan(&createdAt); err != nil {
+				OUTPUT INSERTED.created_at
+				VALUES (?, ?, ?, ?)`, userID, scenarioID, item.CommitmentID, item.Month).Scan(&createdAt); err != nil {
 				return err
 			}
 			out = append(out, Placement{ScenarioID: scenarioID, CommitmentID: item.CommitmentID, Month: item.Month, CreatedAt: createdAt})

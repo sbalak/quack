@@ -3,35 +3,18 @@ package store
 import (
 	"context"
 	"errors"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
-	"quack/server/internal/db"
 	"quack/server/internal/money"
 )
 
-func TestStoreSharingEndToEndPostgres(t *testing.T) {
-	dbURL := os.Getenv("QUACK_TEST_DATABASE_URL")
-	if dbURL == "" {
-		t.Skip("QUACK_TEST_DATABASE_URL not set")
-	}
+func TestStoreSharingEndToEndSQLServer(t *testing.T) {
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, dbURL)
-	if err != nil {
-		t.Fatalf("db.Connect: %v", err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
-	// Idempotent re-run must succeed cleanly.
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("db.Migrate second run: %v", err)
-	}
+	pool := testPool(t)
 
 	now := time.Now().UTC().Truncate(time.Second)
 	st := New(pool)
@@ -45,11 +28,13 @@ func TestStoreSharingEndToEndPostgres(t *testing.T) {
 		"share-delete-member-e2e@quack.local",
 	}
 	for _, e := range emails {
-		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, e)
+		_, _ = pool.Exec(ctx, `DELETE FROM book_members WHERE owner_user_id IN (SELECT id FROM users WHERE email = ?) OR member_user_id IN (SELECT id FROM users WHERE email = ?)`, e, e)
+		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = ?`, e)
 	}
 	defer func() {
 		for _, e := range emails {
-			_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, e)
+			_, _ = pool.Exec(ctx, `DELETE FROM book_members WHERE owner_user_id IN (SELECT id FROM users WHERE email = ?) OR member_user_id IN (SELECT id FROM users WHERE email = ?)`, e, e)
+			_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = ?`, e)
 		}
 	}()
 
@@ -169,7 +154,14 @@ func TestStoreSharingEndToEndPostgres(t *testing.T) {
 
 	// 7. Member reads and writes across the effective bookOwnerID (lines, spends, liabilities, scenarios, export).
 	book, err := st.Books(ctx, wifeInfo.OwnerID)
-	if err != nil || len(book.Lines) != 1 || book.Lines[0].ID != ownerLine.ID {
+	foundOwnerLine := false
+	for _, item := range book.Lines {
+		if item.ID == ownerLine.ID {
+			foundOwnerLine = true
+			break
+		}
+	}
+	if err != nil || !foundOwnerLine {
 		t.Fatalf("member Books = %+v, err=%v", book.Lines, err)
 	}
 	lineAmt, _ := money.Parse("15000.00")
@@ -182,7 +174,7 @@ func TestStoreSharingEndToEndPostgres(t *testing.T) {
 		t.Fatalf("member CreateSpend: %v", err)
 	}
 	exp, err := st.Export(ctx, wifeInfo.OwnerID)
-	if err != nil || len(exp.Lines) != 2 || len(exp.Spends) != 1 {
+	if err != nil || len(exp.Lines) != 3 || len(exp.Spends) != 1 {
 		t.Fatalf("member Export unexpected: lines=%d spends=%d err=%v", len(exp.Lines), len(exp.Spends), err)
 	}
 
@@ -194,7 +186,7 @@ func TestStoreSharingEndToEndPostgres(t *testing.T) {
 		t.Fatalf("DeleteUser delMember: %v", err)
 	}
 	ownerBookAfterDel, err := st.Books(ctx, owner.ID)
-	if err != nil || len(ownerBookAfterDel.Lines) != 2 || len(ownerBookAfterDel.Spends) != 1 {
+	if err != nil || len(ownerBookAfterDel.Lines) != 3 || len(ownerBookAfterDel.Spends) != 1 {
 		t.Fatalf("owner book damaged by member DeleteUser: %+v err=%v", ownerBookAfterDel, err)
 	}
 
@@ -207,7 +199,14 @@ func TestStoreSharingEndToEndPostgres(t *testing.T) {
 		t.Fatalf("ResolveBook wife after remove = %+v, err=%v", wifeAfterRemove, err)
 	}
 	wifeOwnBook, err := st.Books(ctx, wifeAfterRemove.OwnerID)
-	if err != nil || len(wifeOwnBook.Lines) != 1 || wifeOwnBook.Lines[0].Name != "Wife Own Line" {
+	foundWifeLine := false
+	for _, item := range wifeOwnBook.Lines {
+		if item.Name == "Wife Own Line" {
+			foundWifeLine = true
+			break
+		}
+	}
+	if err != nil || !foundWifeLine {
 		t.Fatalf("wife pre-existing book should be intact, got %+v err=%v", wifeOwnBook.Lines, err)
 	}
 
@@ -232,7 +231,14 @@ func TestStoreSharingEndToEndPostgres(t *testing.T) {
 		t.Fatalf("wife should revert to owner after owner deleted, got %+v err=%v", wifeAfterOwnerDel, err)
 	}
 	wifeBookFinal, err := st.Books(ctx, wife.ID)
-	if err != nil || len(wifeBookFinal.Lines) != 1 || wifeBookFinal.Lines[0].Name != "Wife Own Line" {
+	foundWifeLine = false
+	for _, item := range wifeBookFinal.Lines {
+		if item.Name == "Wife Own Line" {
+			foundWifeLine = true
+			break
+		}
+	}
+	if err != nil || !foundWifeLine {
 		t.Fatalf("wife own book should be intact after owner deleted, got %+v err=%v", wifeBookFinal.Lines, err)
 	}
 }

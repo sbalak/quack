@@ -3,8 +3,6 @@ package store
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5"
-
 	"quack/server/internal/plan"
 )
 
@@ -36,13 +34,13 @@ func (s *Store) ResetBook(ctx context.Context, userID string) (ResetResult, erro
 	}
 	now := s.clock()
 	startMonth := plan.CurrentMonth(now)
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		for _, table := range resetBookTables {
-			if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE user_id = $1`, userID); err != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE user_id = ?`, userID); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE users SET imported_at = NULL WHERE id = $1`, userID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE users SET imported_at = NULL WHERE id = ?`, userID); err != nil {
 			return err
 		}
 		if err := ensureDefaultCategories(ctx, tx, userID); err != nil {

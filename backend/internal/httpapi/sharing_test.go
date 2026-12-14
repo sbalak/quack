@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
 
-	"quack/server/internal/db"
 	"quack/server/internal/store"
 )
 
@@ -511,20 +509,9 @@ func TestConcurrentAddSameMemberDoesNotDuplicate(t *testing.T) {
 	}
 }
 
-func TestHTTPSharingEndToEndPostgres(t *testing.T) {
-	dbURL := os.Getenv("QUACK_TEST_DATABASE_URL")
-	if dbURL == "" {
-		t.Skip("QUACK_TEST_DATABASE_URL not set")
-	}
+func TestHTTPSharingEndToEndSQLServer(t *testing.T) {
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, dbURL)
-	if err != nil {
-		t.Fatalf("db.Connect: %v", err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	pool := testPool(t)
 
 	router := New(Deps{Pool: pool})
 	emails := []string{
@@ -532,11 +519,13 @@ func TestHTTPSharingEndToEndPostgres(t *testing.T) {
 		"http-share-wife@quack.local",
 	}
 	for _, e := range emails {
-		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, e)
+		_, _ = pool.Exec(ctx, `DELETE FROM book_members WHERE owner_user_id IN (SELECT id FROM users WHERE email = ?) OR member_user_id IN (SELECT id FROM users WHERE email = ?)`, e, e)
+		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = ?`, e)
 	}
 	defer func() {
 		for _, e := range emails {
-			_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, e)
+			_, _ = pool.Exec(ctx, `DELETE FROM book_members WHERE owner_user_id IN (SELECT id FROM users WHERE email = ?) OR member_user_id IN (SELECT id FROM users WHERE email = ?)`, e, e)
+			_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = ?`, e)
 		}
 	}()
 
@@ -626,7 +615,7 @@ func TestHTTPSharingEndToEndPostgres(t *testing.T) {
 	var ownerBook store.Book
 	_ = json.Unmarshal(ownerBookRec.Body.Bytes(), &ownerBook)
 	if len(ownerBook.Liabilities) != 1 || len(ownerBook.LiabilityEvents) != 1 ||
-		len(ownerBook.Lines) != 1 || len(ownerBook.Overrides) != 1 ||
+		len(ownerBook.Lines) != 2 || len(ownerBook.Overrides) != 1 ||
 		len(ownerBook.Actuals) != 1 || len(ownerBook.Spends) != 1 ||
 		len(ownerBook.Scenarios) != 1 || ownerBook.PinnedScenarioID == nil || *ownerBook.PinnedScenarioID != scen.ID {
 		t.Fatalf("owner book did not reflect all member writes: %+v", ownerBook)

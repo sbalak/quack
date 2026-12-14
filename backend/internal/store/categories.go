@@ -2,15 +2,13 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"unicode"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const categoryCols = `id::text, key, label, kind, sort, builtin, created_at, updated_at`
+const categoryCols = `LOWER(CONVERT(varchar(36), id)), [key], label, kind, sort, builtin, created_at, updated_at`
 
 func scanCategory(row scanner) (LineCategory, error) {
 	var item LineCategory
@@ -28,7 +26,7 @@ func loadCategories(ctx context.Context, q querier, userID string) ([]LineCatego
 	rows, err := q.Query(ctx, `
 		SELECT `+categoryCols+`
 		FROM line_categories
-		WHERE user_id = $1
+		WHERE user_id = ?
 		ORDER BY sort, created_at, id`, userID)
 	if err != nil {
 		return nil, err
@@ -45,13 +43,14 @@ func loadCategories(ctx context.Context, q querier, userID string) ([]LineCatego
 	return out, rows.Err()
 }
 
-func ensureDefaultCategories(ctx context.Context, tx pgx.Tx, userID string) error {
+func ensureDefaultCategories(ctx context.Context, tx sqlTx, userID string) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO line_categories (user_id, key, label, kind, sort, builtin)
-		VALUES
-			($1, 'income', 'Income', 'income', 0, true),
-			($1, 'miscellaneous', 'Misc expenses', 'expense', 1, true)
-		ON CONFLICT (user_id, key) DO NOTHING`, userID)
+		IF NOT EXISTS (SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = 'income')
+			INSERT INTO line_categories (user_id, [key], label, kind, sort, builtin)
+			VALUES (?, 'income', 'Income', 'income', 0, 1);
+		IF NOT EXISTS (SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = 'miscellaneous')
+			INSERT INTO line_categories (user_id, [key], label, kind, sort, builtin)
+			VALUES (?, 'miscellaneous', 'Misc expenses', 'expense', 1, 1);`, userID, userID, userID, userID)
 	return err
 }
 
@@ -68,12 +67,12 @@ var starterLines = []starterLine{
 	{"Salary", "income", "0", 1},
 }
 
-func seedStarterTemplate(ctx context.Context, tx pgx.Tx, userID, startMonth string) error {
+func seedStarterTemplate(ctx context.Context, tx sqlTx, userID, startMonth string) error {
 	if err := ensureDefaultCategories(ctx, tx, userID); err != nil {
 		return err
 	}
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM template_lines WHERE user_id = $1`, userID).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM template_lines WHERE user_id = ?`, userID).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -86,7 +85,7 @@ func seedStarterTemplate(ctx context.Context, tx pgx.Tx, userID, startMonth stri
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO template_lines (id, user_id, grp, name, amount, sort, start_month)
-			VALUES ($1, $2, $3, $4, $5::numeric, $6, $7)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			id, userID, row.Group, row.Name, row.Amount, row.Sort, startMonth); err != nil {
 			return err
 		}
@@ -125,21 +124,21 @@ func slugifyCategoryKey(label string) string {
 	return key
 }
 
-func uniqueCategoryKey(ctx context.Context, tx pgx.Tx, userID, base string) (string, error) {
+func uniqueCategoryKey(ctx context.Context, tx sqlTx, userID, base string) (string, error) {
 	key := base
 	for n := 1; ; n++ {
 		if err := validateCategoryKey(key); err != nil {
 			return "", bad("Category label cannot be turned into a valid key.")
 		}
 		var one int
-		err := tx.QueryRow(ctx, `SELECT 1 FROM line_categories WHERE user_id = $1 AND key = $2`, userID, key).Scan(&one)
-		if errors.Is(err, pgx.ErrNoRows) {
+		err := tx.QueryRow(ctx, `SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = ?`, userID, key).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
 			return key, nil
 		}
 		if err != nil {
 			return "", err
 		}
-		suffix := "_" + itoa(n + 1)
+		suffix := "_" + itoa(n+1)
 		trim := 32 - len(suffix)
 		if trim < 1 {
 			return "", conflict("A category with this label already exists.")
@@ -168,8 +167,8 @@ func itoa(n int) string {
 
 func categoryExists(ctx context.Context, q querier, userID, key string) (bool, error) {
 	var one int
-	err := q.QueryRow(ctx, `SELECT 1 FROM line_categories WHERE user_id = $1 AND key = $2`, userID, key).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := q.QueryRow(ctx, `SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = ?`, userID, key).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
@@ -195,7 +194,7 @@ func (s *Store) CreateCategory(ctx context.Context, userID string, in LineCatego
 		return LineCategory{}, err
 	}
 	var out LineCategory
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		key := strings.TrimSpace(in.Key)
 		if key == "" {
 			base := slugifyCategoryKey(in.Label)
@@ -214,17 +213,14 @@ func (s *Store) CreateCategory(ctx context.Context, userID string, in LineCatego
 			return err
 		}
 		row := tx.QueryRow(ctx, `
-			INSERT INTO line_categories (id, user_id, key, label, kind, sort, builtin)
-			VALUES ($1, $2, $3, $4, $5, $6, false)
-			RETURNING `+categoryCols,
+			INSERT INTO line_categories (id, user_id, [key], label, kind, sort, builtin)
+			OUTPUT `+insertedCols(categoryCols)+`
+			VALUES (?, ?, ?, ?, ?, ?, 0)`,
 			id, userID, key, in.Label, in.Kind, in.Sort)
 		var scanErr error
 		out, scanErr = scanCategory(row)
-		if scanErr != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(scanErr, &pgErr) && pgErr.Code == "23505" {
-				return conflict("A category with this key already exists.")
-			}
+		if scanErr != nil && isUniqueViolation(scanErr) {
+			return conflict("A category with this key already exists.")
 		}
 		return scanErr
 	})
@@ -240,12 +236,12 @@ func (s *Store) UpdateCategory(ctx context.Context, userID, id string, in LineCa
 		return LineCategory{}, err
 	}
 	var out LineCategory
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		row := tx.QueryRow(ctx, `
 			UPDATE line_categories
-			SET label = $3, sort = $4, updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+categoryCols, id, userID, label, in.Sort)
+			SET label = ?, sort = ?, updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(categoryCols)+`
+			WHERE id = ? AND user_id = ?`, label, in.Sort, id, userID)
 		var scanErr error
 		out, scanErr = scanCategory(row)
 		return scanErr
@@ -257,11 +253,11 @@ func (s *Store) DeleteCategory(ctx context.Context, userID, id string) error {
 	if !ValidID(id) {
 		return missing()
 	}
-	return s.tx(ctx, func(tx pgx.Tx) error {
+	return s.tx(ctx, func(tx sqlTx) error {
 		var catKey string
 		var builtin bool
-		err := tx.QueryRow(ctx, `SELECT key, builtin FROM line_categories WHERE user_id = $1 AND id = $2`, userID, id).Scan(&catKey, &builtin)
-		if errors.Is(err, pgx.ErrNoRows) {
+		err := tx.QueryRow(ctx, `SELECT [key], builtin FROM line_categories WHERE user_id = ? AND id = ?`, userID, id).Scan(&catKey, &builtin)
+		if errors.Is(err, sql.ErrNoRows) {
 			return missing()
 		}
 		if err != nil {
@@ -272,21 +268,30 @@ func (s *Store) DeleteCategory(ctx context.Context, userID, id string) error {
 		}
 		var blocked int
 		err = tx.QueryRow(ctx, `
-			SELECT 1
+			SELECT TOP 1 1
 			FROM spends s
 			JOIN template_lines t ON t.user_id = s.user_id AND t.id = s.line_id
-			WHERE s.user_id = $1 AND t.grp = $2
-			LIMIT 1`, userID, catKey).Scan(&blocked)
+			WHERE s.user_id = ? AND t.grp = ?`, userID, catKey).Scan(&blocked)
 		if err == nil {
 			return conflict("Remove or re-tag spends in this category before deleting it.")
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM template_lines WHERE user_id = $1 AND grp = $2`, userID, catKey); err != nil {
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM month_overrides
+			WHERE user_id = ? AND line_id IN (SELECT id FROM template_lines WHERE user_id = ? AND grp = ?)`, userID, userID, catKey); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM line_categories WHERE user_id = $1 AND id = $2`, userID, id)
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM month_actuals
+			WHERE user_id = ? AND line_id IN (SELECT id FROM template_lines WHERE user_id = ? AND grp = ?)`, userID, userID, catKey); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM template_lines WHERE user_id = ? AND grp = ?`, userID, catKey); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM line_categories WHERE user_id = ? AND id = ?`, userID, id)
 		if err != nil {
 			return err
 		}

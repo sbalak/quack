@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"quack/server/internal/plan"
 )
 
@@ -17,9 +15,9 @@ func (s *Store) Import(ctx context.Context, userID string, book ImportBook) (Boo
 	if err != nil {
 		return Book{}, err
 	}
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		var importedAt *time.Time
-		if err := tx.QueryRow(ctx, `SELECT imported_at FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&importedAt); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT imported_at FROM users WITH (UPDLOCK, ROWLOCK) WHERE id = ?`, userID).Scan(&importedAt); err != nil {
 			return err
 		}
 		if importedAt != nil {
@@ -28,7 +26,7 @@ func (s *Store) Import(ctx context.Context, userID string, book ImportBook) (Boo
 		if err := prepared.insert(ctx, tx, userID); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE users SET imported_at = now(), updated_at = now() WHERE id = $1 AND imported_at IS NULL`, userID)
+		tag, err := tx.Exec(ctx, `UPDATE users SET imported_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME() WHERE id = ? AND imported_at IS NULL`, userID)
 		if err != nil {
 			return err
 		}
@@ -44,21 +42,21 @@ func (s *Store) Import(ctx context.Context, userID string, book ImportBook) (Boo
 }
 
 type importPlan struct {
-	positions   []PositionInput
-	retirement  []RetirementInput
+	positions       []PositionInput
+	retirement      []RetirementInput
 	liabilities     []resolvedLiability
 	liabilityEvents []LiabilityEventInput
-	commitments []CommitmentInput
-	lines       []LineInput
-	overrides   []resolvedMonth
-	actuals       []resolvedMonth
-	cards         []resolvedCard
-	subscriptions []resolvedSubscriptionRow
-	scenarios     []ScenarioInput
-	placements    []resolvedPlacement
-	spends        []resolvedSpend
-	pinned        string
-	hasPinned     bool
+	commitments     []CommitmentInput
+	lines           []LineInput
+	overrides       []resolvedMonth
+	actuals         []resolvedMonth
+	cards           []resolvedCard
+	subscriptions   []resolvedSubscriptionRow
+	scenarios       []ScenarioInput
+	placements      []resolvedPlacement
+	spends          []resolvedSpend
+	pinned          string
+	hasPinned       bool
 }
 
 type resolvedMonth struct {
@@ -83,17 +81,17 @@ type resolvedSpend struct {
 }
 
 type resolvedSubscriptionRow struct {
-	ID         string
-	Name       string
-	Amount     string
-	Cadence    string
-	CustomDays *int
-	NextDue    string
-	Active     bool
-	AutoPay    bool
+	ID           string
+	Name         string
+	Amount       string
+	Cadence      string
+	CustomDays   *int
+	NextDue      string
+	Active       bool
+	AutoPay      bool
 	AutoPaySince string
-	AppTag     string
-	PaidVia    string
+	AppTag       string
+	PaidVia      string
 }
 
 func prepareImport(book ImportBook, now time.Time) (importPlan, error) {
@@ -202,7 +200,7 @@ func prepareImport(book ImportBook, now time.Time) (importPlan, error) {
 			return planOut, err
 		}
 		planOut.subscriptions = append(planOut.subscriptions, resolvedSubscriptionRow{
-			ID: subscriptionIDs[strings.TrimSpace(row.ID)],
+			ID:   subscriptionIDs[strings.TrimSpace(row.ID)],
 			Name: cleaned.Name, Amount: cleaned.Amount.String(), Cadence: cleaned.Cadence,
 			CustomDays: cleaned.CustomDays, NextDue: cleaned.NextDue, Active: cleaned.Active,
 			AutoPay: cleaned.AutoPay, AutoPaySince: cleaned.AutoPaySince,
@@ -345,12 +343,12 @@ func takeIDs(label string, ids []string) (map[string]string, error) {
 	return out, nil
 }
 
-func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error {
+func (p importPlan) insert(ctx context.Context, tx sqlTx, userID string) error {
 	now := time.Now()
 	for _, row := range p.positions {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO positions (id, user_id, kind, name, invested, current, sip)
-			VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7::numeric)`,
+			INSERT INTO positions (id, user_id, kind, name, invested, [current], sip)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			row.ID, userID, row.Kind, row.Name, row.Invested.String(), row.Current.String(), row.SIP.String()); err != nil {
 			return err
 		}
@@ -360,7 +358,7 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 	}
 	for _, row := range p.retirement {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO retirement (id, user_id, name, balance) VALUES ($1, $2, $3, $4::numeric)`,
+			INSERT INTO retirement (id, user_id, name, balance) VALUES (?, ?, ?, ?)`,
 			row.ID, userID, row.Name, row.Balance.String()); err != nil {
 			return err
 		}
@@ -378,11 +376,11 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 				auto_pay, auto_pay_since
 			)
 			VALUES (
-				$1, $2, $3, $4::numeric, $5::numeric, $6::numeric, $7,
-				$8, $9, $10, $11::numeric, $12::numeric,
-				$13, $14, $15, $16, $17,
-				$18, $19::numeric, $20::numeric,
-				$21, $22::date
+				?, ?, ?, ?, ?, ?, ?,
+				?, ?, ?, ?, ?,
+				?, ?, ?, ?, ?,
+				?, ?, ?,
+				?, ?
 			)`,
 			row.ID, userID, row.Name, row.Paid.String(), row.Balance.String(), row.EMI.String(), row.Closed,
 			row.LoanType, row.RateType, row.Lender, nullableMoney(row.OriginalPrincipal), row.InterestRate,
@@ -403,9 +401,9 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 				rate_after, emi_after, recalc_mode, balance_after, note
 			)
 			VALUES (
-				$1, $2, $3, $4, $5::date, $6,
-				$7::numeric, $8::numeric, $9::numeric,
-				$10::numeric, $11::numeric, $12, $13::numeric, $14
+				?, ?, ?, ?, ?, ?,
+				?, ?, ?,
+				?, ?, ?, ?, ?
 			)`,
 			row.ID, userID, row.LiabilityID, row.EventType, row.EffectiveDate, nullableText(row.BillingMonth),
 			row.Amount.String(), row.PrincipalAmount.String(), row.InterestAmount.String(),
@@ -416,7 +414,7 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 	for _, row := range p.commitments {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO commitments (id, user_id, name, direction, amount, cadence, next_due, set_aside, active)
-			VALUES ($1, $2, $3, $4, $5::numeric, $6, $7, $8::numeric, $9)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			row.ID, userID, row.Name, row.Direction, row.Amount.String(), row.Cadence, row.NextDue, row.SetAside.String(), row.Active); err != nil {
 			return err
 		}
@@ -428,7 +426,7 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO template_lines (id, user_id, grp, name, amount, sort, start_month)
-			VALUES ($1, $2, $3, $4, $5::numeric, $6, $7)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			row.ID, userID, row.Group, row.Name, row.Amount.String(), row.Sort, startMonth); err != nil {
 			return err
 		}
@@ -440,8 +438,8 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 				interest_rate, lender, auto_pay, auto_pay_since
 			)
 			VALUES (
-				$1, $2, $3, $4::numeric, $5::numeric, $6, $7, $8::numeric, $9, $10,
-				$11::numeric, $12, $13, $14::date
+				?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+				?, ?, ?, ?
 			)`,
 			row.ID, userID, row.Name, row.Limit.String(), row.Used.String(), row.DueDay, row.StatementDay, row.MinPay.String(), row.PayMode, row.Active,
 			row.InterestRate, row.Lender, row.AutoPay, nullableText(row.AutoPaySince)); err != nil {
@@ -458,8 +456,8 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 				auto_pay, auto_pay_since, app_tag, paid_via
 			)
 			VALUES (
-				$1, $2, $3, $4::numeric, $5, $6, $7::date, $8,
-				$9, $10::date, $11, $12
+				?, ?, ?, ?, ?, ?, ?, ?,
+				?, ?, ?, ?
 			)`,
 			row.ID, userID, row.Name, row.Amount, row.Cadence, row.CustomDays, row.NextDue, row.Active,
 			row.AutoPay, nullableText(row.AutoPaySince), row.AppTag, row.PaidVia); err != nil {
@@ -468,21 +466,21 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 	}
 	for _, row := range p.scenarios {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO scenarios (id, user_id, name, pinned) VALUES ($1, $2, $3, $4)`,
+			INSERT INTO scenarios (id, user_id, name, pinned) VALUES (?, ?, ?, ?)`,
 			row.ID, userID, row.Name, row.Pinned); err != nil {
 			return err
 		}
 	}
 	for _, row := range p.overrides {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO month_overrides (user_id, line_id, month, amount) VALUES ($1, $2, $3, $4::numeric)`,
+			INSERT INTO month_overrides (user_id, line_id, month, amount) VALUES (?, ?, ?, ?)`,
 			userID, row.lineID, row.month, row.amount); err != nil {
 			return err
 		}
 	}
 	for _, row := range p.actuals {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO month_actuals (user_id, line_id, month, amount) VALUES ($1, $2, $3, $4::numeric)`,
+			INSERT INTO month_actuals (user_id, line_id, month, amount) VALUES (?, ?, ?, ?)`,
 			userID, row.lineID, row.month, row.amount); err != nil {
 			return err
 		}
@@ -490,20 +488,20 @@ func (p importPlan) insert(ctx context.Context, tx pgx.Tx, userID string) error 
 	for _, row := range p.placements {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO scenario_placements (user_id, scenario_id, commitment_id, month)
-			VALUES ($1, $2, $3, $4)`, userID, row.scenarioID, row.commitmentID, row.month); err != nil {
+			VALUES (?, ?, ?, ?)`, userID, row.scenarioID, row.commitmentID, row.month); err != nil {
 			return err
 		}
 	}
 	for _, row := range p.spends {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO spends (user_id, spent_on, line_id, amount, note, app_tag, paid_via)
-			VALUES ($1, $2::date, $3, $4::numeric, $5, $6, $7)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			userID, row.spentOn, row.lineID, row.amount, row.note, row.appTag, row.paidVia); err != nil {
 			return err
 		}
 	}
 	if p.hasPinned {
-		if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = (id = $2), updated_at = now() WHERE user_id = $1`, userID, p.pinned); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE scenarios SET pinned = CASE WHEN id = ? THEN 1 ELSE 0 END, updated_at = SYSUTCDATETIME() WHERE user_id = ?`, p.pinned, userID); err != nil {
 			return err
 		}
 	}

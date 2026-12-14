@@ -6,19 +6,18 @@ package store
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"quack/server/internal/database"
 )
 
 type Store struct {
-	pool *pgxpool.Pool
+	pool *database.Pool
 	now  func() time.Time
 }
 
-func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, now: time.Now} }
+func New(pool *database.Pool) *Store { return &Store{pool: pool, now: time.Now} }
 
 func (s *Store) clock() time.Time {
 	if s != nil && s.now != nil {
@@ -33,41 +32,29 @@ type User struct {
 	ImportedAt *time.Time
 }
 
-func (s *Store) tx(ctx context.Context, fn func(pgx.Tx) error) error {
-	tx, err := s.pool.Begin(ctx)
+func (s *Store) tx(ctx context.Context, fn func(sqlTx) error) error {
+	tx, err := s.pool.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
-	if err := fn(tx); err != nil {
+	wrapped := sqlTx{tx: tx}
+	defer tx.Rollback()
+	if err := fn(wrapped); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return tx.Commit()
 }
 
-func (s *Store) txReadOnly(ctx context.Context, fn func(pgx.Tx) error) error {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+func (s *Store) txReadOnly(ctx context.Context, fn func(sqlTx) error) error {
+	return s.tx(ctx, fn)
 }
 
 type querier interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-type batcher interface {
-	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
+	Query(ctx context.Context, sql string, args ...any) (*sql.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) *sql.Row
 }
 
 type bookLoader interface {
-	batcher
 	querier
 }
 
@@ -76,20 +63,24 @@ type scanner interface {
 }
 
 func (s *Store) DeleteUser(ctx context.Context, userID string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID)
+	if _, err := s.pool.Exec(ctx, `DELETE FROM book_members WHERE owner_user_id = ? OR member_user_id = ?`, userID, userID); err != nil {
+		return err
+	}
+	res, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = ?`, userID)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	n, _ := res.RowsAffected()
+	if n == 0 {
 		return missing()
 	}
 	return nil
 }
 
-func requireRow(ctx context.Context, q querier, sql, userID, id string) error {
+func requireRow(ctx context.Context, q querier, query, userID, id string) error {
 	var one int
-	err := q.QueryRow(ctx, sql, userID, id).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := q.QueryRow(ctx, query, userID, id).Scan(&one)
+	if noRows(err) {
 		return missing()
 	}
 	return err

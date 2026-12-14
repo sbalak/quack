@@ -6,9 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-
 	"quack/server/internal/money"
 	"quack/server/internal/plan"
 )
@@ -67,17 +64,17 @@ func (s *Store) CreateSubscription(ctx context.Context, userID string, in Subscr
 		return Subscription{}, err
 	}
 	var out Subscription
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		row := tx.QueryRow(ctx, `
 			INSERT INTO subscriptions (
 				id, user_id, name, amount, cadence, custom_days, next_due, active,
 				auto_pay, auto_pay_since, app_tag, paid_via
 			)
+			OUTPUT `+insertedCols(subscriptionCols)+`
 			VALUES (
-				$1, $2, $3, $4::numeric, $5, $6, $7::date, $8,
-				$9, $10::date, $11, $12
-			)
-			RETURNING `+subscriptionCols,
+				?, ?, ?, ?, ?, ?, ?, ?,
+				?, ?, ?, ?
+			)`,
 			id, userID, clean.Name, clean.Amount.String(), clean.Cadence, clean.CustomDays, clean.NextDue, clean.Active,
 			clean.AutoPay, nullableText(clean.AutoPaySince), clean.AppTag, clean.PaidVia)
 		var scanErr error
@@ -93,9 +90,9 @@ func (s *Store) UpdateSubscription(ctx context.Context, userID, id string, in Su
 	}
 	now := s.clock()
 	var out Subscription
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		existing, err := scanSubscription(tx.QueryRow(ctx, `
-			SELECT `+subscriptionCols+` FROM subscriptions WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, userID))
+			SELECT `+subscriptionCols+` FROM subscriptions WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, id, userID))
 		if err != nil {
 			return err
 		}
@@ -105,12 +102,12 @@ func (s *Store) UpdateSubscription(ctx context.Context, userID, id string, in Su
 		}
 		row := tx.QueryRow(ctx, `
 			UPDATE subscriptions
-			SET name = $3, amount = $4::numeric, cadence = $5, custom_days = $6, next_due = $7::date, active = $8,
-				auto_pay = $9, auto_pay_since = $10::date, app_tag = $11, paid_via = $12, updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+subscriptionCols,
-			id, userID, clean.Name, clean.Amount.String(), clean.Cadence, clean.CustomDays, clean.NextDue, clean.Active,
-			clean.AutoPay, nullableText(clean.AutoPaySince), clean.AppTag, clean.PaidVia)
+			SET name = ?, amount = ?, cadence = ?, custom_days = ?, next_due = ?, active = ?,
+				auto_pay = ?, auto_pay_since = ?, app_tag = ?, paid_via = ?, updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(subscriptionCols)+`
+			WHERE id = ? AND user_id = ?`,
+			clean.Name, clean.Amount.String(), clean.Cadence, clean.CustomDays, clean.NextDue, clean.Active,
+			clean.AutoPay, nullableText(clean.AutoPaySince), clean.AppTag, clean.PaidVia, id, userID)
 		out, err = scanSubscription(row)
 		return err
 	})
@@ -118,10 +115,25 @@ func (s *Store) UpdateSubscription(ctx context.Context, userID, id string, in Su
 }
 
 func (s *Store) DeleteSubscription(ctx context.Context, userID, id string) error {
-	return s.deleteEntity(ctx, userID, id, "subscription", `DELETE FROM subscriptions WHERE id = $1 AND user_id = $2`)
+	if !ValidID(id) {
+		return missing()
+	}
+	return s.tx(ctx, func(tx sqlTx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM subscription_payments WHERE user_id = ? AND subscription_id = ?`, userID, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM subscriptions WHERE id = ? AND user_id = ?`, id, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return missing()
+		}
+		return clearHistory(ctx, tx, userID, "subscription", id)
+	})
 }
 
-func markSubscriptionPaidTx(ctx context.Context, tx pgx.Tx, userID string, sub Subscription, paidOn string, amount money.Money, note string, now time.Time) (SubscriptionPaymentResult, error) {
+func markSubscriptionPaidTx(ctx context.Context, tx sqlTx, userID string, sub Subscription, paidOn string, amount money.Money, note string, now time.Time) (SubscriptionPaymentResult, error) {
 	paidOn = strings.TrimSpace(paidOn)
 	if paidOn == "" {
 		paidOn = plan.TodayIST(now)
@@ -149,22 +161,21 @@ func markSubscriptionPaidTx(ctx context.Context, tx pgx.Tx, userID string, sub S
 		INSERT INTO subscription_payments (
 			id, user_id, subscription_id, paid_on, amount, period_start, note
 		)
-		VALUES ($1, $2, $3, $4::date, $5::numeric, $6::date, $7)
-		RETURNING `+subscriptionPaymentCols,
+		OUTPUT `+insertedCols(subscriptionPaymentCols)+`
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		paymentID, userID, sub.ID, paidOn, amount.String(), periodStart, note)
 	payment, err := scanSubscriptionPayment(row)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isUniqueViolation(err) {
 			return SubscriptionPaymentResult{}, conflict("This subscription period is already marked paid.")
 		}
 		return SubscriptionPaymentResult{}, err
 	}
 	updated, err := scanSubscription(tx.QueryRow(ctx, `
 		UPDATE subscriptions
-		SET next_due = $3::date, updated_at = now()
-		WHERE id = $1 AND user_id = $2
-		RETURNING `+subscriptionCols, sub.ID, userID, nextDue))
+		SET next_due = ?, updated_at = SYSUTCDATETIME()
+		OUTPUT `+insertedCols(subscriptionCols)+`
+		WHERE id = ? AND user_id = ?`, nextDue, sub.ID, userID))
 	if err != nil {
 		return SubscriptionPaymentResult{}, err
 	}
@@ -177,9 +188,9 @@ func (s *Store) MarkSubscriptionPaid(ctx context.Context, userID, id string, in 
 	}
 	now := s.clock()
 	var out SubscriptionPaymentResult
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		sub, err := scanSubscription(tx.QueryRow(ctx, `
-			SELECT `+subscriptionCols+` FROM subscriptions WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, userID))
+			SELECT `+subscriptionCols+` FROM subscriptions WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, id, userID))
 		if err != nil {
 			return err
 		}
@@ -201,19 +212,19 @@ func (s *Store) DeleteSubscriptionPayment(ctx context.Context, userID, subscript
 		return Subscription{}, missing()
 	}
 	var out Subscription
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		sub, err := scanSubscription(tx.QueryRow(ctx, `
-			SELECT `+subscriptionCols+` FROM subscriptions WHERE id = $1 AND user_id = $2 FOR UPDATE`, subscriptionID, userID))
+			SELECT `+subscriptionCols+` FROM subscriptions WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, subscriptionID, userID))
 		if err != nil {
 			return err
 		}
 		payment, err := scanSubscriptionPayment(tx.QueryRow(ctx, `
 			SELECT `+subscriptionPaymentCols+` FROM subscription_payments
-			WHERE id = $1 AND user_id = $2 AND subscription_id = $3`, paymentID, userID, subscriptionID))
+			WHERE id = ? AND user_id = ? AND subscription_id = ?`, paymentID, userID, subscriptionID))
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM subscription_payments WHERE id = $1 AND user_id = $2`, paymentID, userID); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM subscription_payments WHERE id = ? AND user_id = ?`, paymentID, userID); err != nil {
 			return err
 		}
 		// Restore next due to the undone period when it was the latest period.
@@ -224,27 +235,25 @@ func (s *Store) DeleteSubscriptionPayment(ctx context.Context, userID, subscript
 		advanceAutoPaySince := sub.AutoPay && payment.PaidOn != ""
 		row := tx.QueryRow(ctx, `
 			UPDATE subscriptions
-			SET next_due = $3::date,
+			SET next_due = ?,
 				auto_pay_since = CASE
-					WHEN $4 THEN GREATEST(COALESCE(auto_pay_since, $5::date), $5::date)
+					WHEN ? = 1 THEN CASE WHEN auto_pay_since IS NULL OR auto_pay_since < ? THEN ? ELSE auto_pay_since END
 					ELSE auto_pay_since
 				END,
-				updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+subscriptionCols,
-			subscriptionID, userID, nextDue, advanceAutoPaySince, nullableText(payment.PaidOn))
+				updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(subscriptionCols)+`
+			WHERE id = ? AND user_id = ?`,
+			nextDue, advanceAutoPaySince, nullableText(payment.PaidOn), nullableText(payment.PaidOn), subscriptionID, userID)
 		out, err = scanSubscription(row)
 		return err
 	})
 	return out, err
 }
 
-func postDueSubscriptionAutoPaysTx(ctx context.Context, tx pgx.Tx, userID, subID, todayIST string, now time.Time) error {
+func postDueSubscriptionAutoPaysTx(ctx context.Context, tx sqlTx, userID, subID, todayIST string, now time.Time) error {
 	sub, err := scanSubscription(tx.QueryRow(ctx, `
 		SELECT `+subscriptionCols+`
-		FROM subscriptions
-		WHERE id = $1 AND user_id = $2
-		FOR UPDATE`, subID, userID))
+		FROM subscriptions WITH (UPDLOCK, ROWLOCK)		WHERE id = ? AND user_id = ?`, subID, userID))
 	if err != nil {
 		var stErr *Error
 		if errors.As(err, &stErr) && stErr.Status == 404 {

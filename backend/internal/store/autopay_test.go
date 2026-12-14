@@ -3,11 +3,9 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
-	"quack/server/internal/db"
 	"quack/server/internal/plan"
 )
 
@@ -271,20 +269,9 @@ func TestAutoPayIdempotencyAndUndoProtection(t *testing.T) {
 	}
 }
 
-func TestStoreAutoPayEndToEndPostgres(t *testing.T) {
-	dbURL := os.Getenv("QUACK_TEST_DATABASE_URL")
-	if dbURL == "" {
-		t.Skip("QUACK_TEST_DATABASE_URL not set")
-	}
+func TestStoreAutoPayEndToEndSQLServer(t *testing.T) {
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, dbURL)
-	if err != nil {
-		t.Fatalf("db.Connect: %v", err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	pool := testPool(t)
 
 	st := New(pool)
 	nowIST := time.Date(2026, 11, 1, 10, 0, 0, 0, plan.ISTLocation)
@@ -294,7 +281,7 @@ func TestStoreAutoPayEndToEndPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateSessionToken: %v", err)
 	}
-	user, err := st.RegisterUser(ctx, "autopay-e2e-test@quack.local", "$2a$12$testplaceholderhashvalue00000000000000000000000000000", tokenHash, nowIST.Add(SessionDuration))
+	user, err := st.RegisterUser(ctx, "autopay-e2e-test@quack.local", "?a?$testplaceholderhashvalue00000000000000000000000000000", tokenHash, nowIST.Add(SessionDuration))
 	if err != nil {
 		t.Fatalf("RegisterUser: %v", err)
 	}

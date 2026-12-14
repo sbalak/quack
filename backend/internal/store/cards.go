@@ -2,11 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"quack/server/internal/money"
 	"quack/server/internal/plan"
@@ -124,12 +122,10 @@ func applyCardPayment(card CreditCard, in CreditCardEventInput) (CreditCard, Cre
 	return card, ev, nil
 }
 
-func postDueCardAutoPaysTx(ctx context.Context, tx pgx.Tx, userID, cardID, todayIST string, now time.Time) error {
+func postDueCardAutoPaysTx(ctx context.Context, tx sqlTx, userID, cardID, todayIST string, now time.Time) error {
 	card, err := scanCard(tx.QueryRow(ctx, `
 		SELECT `+cardCols+`
-		FROM credit_cards
-		WHERE id = $1 AND user_id = $2
-		FOR UPDATE`, cardID, userID))
+		FROM credit_cards WITH (UPDLOCK, ROWLOCK)		WHERE id = ? AND user_id = ?`, cardID, userID))
 	if err != nil {
 		var stErr *Error
 		if errors.As(err, &stErr) && stErr.Status == 404 {
@@ -140,7 +136,7 @@ func postDueCardAutoPaysTx(ctx context.Context, tx pgx.Tx, userID, cardID, today
 	existingEvents, err := listRows(ctx, tx, `
 		SELECT `+cardEventCols+`
 		FROM credit_card_events
-		WHERE user_id = $1 AND credit_card_id = $2 AND event_type = 'payment'`,
+		WHERE user_id = ? AND credit_card_id = ? AND event_type = 'payment'`,
 		[]any{userID, cardID}, scanCardEvent)
 	if err != nil {
 		return err
@@ -176,18 +172,18 @@ func postDueCardAutoPaysTx(ctx context.Context, tx pgx.Tx, userID, cardID, today
 				id, user_id, credit_card_id, event_type, effective_date, billing_month,
 				amount, pay_mode, used_after, note
 			)
-			VALUES (
-				$1, $2, $3, $4, $5::date, $6,
-				$7::numeric, $8, $9::numeric, $10
-			)
-			ON CONFLICT (user_id, credit_card_id, billing_month)
-				WHERE event_type = 'payment' AND billing_month IS NOT NULL
-			DO NOTHING
-			RETURNING id::text`,
+			OUTPUT LOWER(CONVERT(varchar(36), INSERTED.id))
+			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			WHERE NOT EXISTS (
+				SELECT 1 FROM credit_card_events
+				WHERE user_id = ? AND credit_card_id = ? AND billing_month = ?
+				  AND event_type = 'payment' AND billing_month IS NOT NULL
+			)`,
 			eventID, userID, cardID, ev.EventType, ev.EffectiveDate, nullableText(ev.BillingMonth),
 			ev.Amount.String(), ev.PayMode, nullableMoney(ev.UsedAfter), ev.Note,
+			userID, cardID, nullableText(ev.BillingMonth),
 		).Scan(&insertedID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
@@ -200,8 +196,8 @@ func postDueCardAutoPaysTx(ctx context.Context, tx pgx.Tx, userID, cardID, today
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE credit_cards SET used = $3::numeric, updated_at = now()
-		WHERE id = $1 AND user_id = $2`, cardID, userID, current.Used.String()); err != nil {
+		UPDATE credit_cards SET used = ?, updated_at = SYSUTCDATETIME()
+		WHERE id = ? AND user_id = ?`, current.Used.String(), cardID, userID); err != nil {
 		return err
 	}
 	return recordBalance(ctx, tx, userID, "credit_card", cardID, "used", current.Used, &startUsed, now, "auto_pay")
@@ -220,9 +216,9 @@ func (s *Store) CreateCardEvent(ctx context.Context, userID, cardID string, in C
 		clean.BillingMonth = clean.EffectiveDate[:7]
 	}
 	var out CreditCardEventResult
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.tx(ctx, func(tx sqlTx) error {
 		card, err := scanCard(tx.QueryRow(ctx, `
-			SELECT `+cardCols+` FROM credit_cards WHERE id = $1 AND user_id = $2 FOR UPDATE`, cardID, userID))
+			SELECT `+cardCols+` FROM credit_cards WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, cardID, userID))
 		if err != nil {
 			return err
 		}
@@ -239,25 +235,24 @@ func (s *Store) CreateCardEvent(ctx context.Context, userID, cardID string, in C
 				id, user_id, credit_card_id, event_type, effective_date, billing_month,
 				amount, pay_mode, used_after, note
 			)
+			OUTPUT `+insertedCols(cardEventCols)+`
 			VALUES (
-				$1, $2, $3, $4, $5::date, $6,
-				$7::numeric, $8, $9::numeric, $10
-			)
-			RETURNING `+cardEventCols,
+				?, ?, ?, ?, ?, ?,
+				?, ?, ?, ?
+			)`,
 			eventID, userID, cardID, ev.EventType, ev.EffectiveDate, nullableText(ev.BillingMonth),
 			ev.Amount.String(), ev.PayMode, nullableMoney(ev.UsedAfter), ev.Note)
 		inserted, err := scanCardEvent(row)
 		if err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			if isUniqueViolation(err) {
 				return conflict("A payment is already logged for " + clean.BillingMonth + ".")
 			}
 			return err
 		}
 		updatedCard, err := scanCard(tx.QueryRow(ctx, `
-			UPDATE credit_cards SET used = $3::numeric, updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+cardCols, cardID, userID, nextCard.Used.String()))
+			UPDATE credit_cards SET used = ?, updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(cardCols)+`
+			WHERE id = ? AND user_id = ?`, nextCard.Used.String(), cardID, userID))
 		if err != nil {
 			return err
 		}
@@ -276,15 +271,15 @@ func (s *Store) DeleteCardEvent(ctx context.Context, userID, cardID, eventID str
 	}
 	now := s.clock()
 	var out CreditCard
-	err := s.tx(ctx, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx sqlTx) error {
 		card, err := scanCard(tx.QueryRow(ctx, `
-			SELECT `+cardCols+` FROM credit_cards WHERE id = $1 AND user_id = $2 FOR UPDATE`, cardID, userID))
+			SELECT `+cardCols+` FROM credit_cards WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, cardID, userID))
 		if err != nil {
 			return err
 		}
 		deleted, err := scanCardEvent(tx.QueryRow(ctx, `
 			SELECT `+cardEventCols+` FROM credit_card_events
-			WHERE id = $1 AND user_id = $2 AND credit_card_id = $3`, eventID, userID, cardID))
+			WHERE id = ? AND user_id = ? AND credit_card_id = ?`, eventID, userID, cardID))
 		if err != nil {
 			return err
 		}
@@ -296,20 +291,20 @@ func (s *Store) DeleteCardEvent(ctx context.Context, userID, cardID, eventID str
 		advanceAutoPaySince := card.AutoPay && deleted.EffectiveDate != ""
 		row := tx.QueryRow(ctx, `
 			UPDATE credit_cards
-			SET used = $3::numeric,
+			SET used = ?,
 				auto_pay_since = CASE
-					WHEN $4 THEN GREATEST(COALESCE(auto_pay_since, $5::date), $5::date)
+					WHEN ? = 1 THEN CASE WHEN auto_pay_since IS NULL OR auto_pay_since < ? THEN ? ELSE auto_pay_since END
 					ELSE auto_pay_since
 				END,
-				updated_at = now()
-			WHERE id = $1 AND user_id = $2
-			RETURNING `+cardCols,
-			cardID, userID, nextUsed.String(), advanceAutoPaySince, nullableText(deleted.EffectiveDate))
+				updated_at = SYSUTCDATETIME()
+			OUTPUT `+insertedCols(cardCols)+`
+			WHERE id = ? AND user_id = ?`,
+			nextUsed.String(), advanceAutoPaySince, nullableText(deleted.EffectiveDate), nullableText(deleted.EffectiveDate), cardID, userID)
 		out, err = scanCard(row)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM credit_card_events WHERE id = $1 AND user_id = $2`, eventID, userID); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM credit_card_events WHERE id = ? AND user_id = ?`, eventID, userID); err != nil {
 			return err
 		}
 		return recordBalance(ctx, tx, userID, "credit_card", cardID, "used", nextUsed, &card.Used, now, "manual")

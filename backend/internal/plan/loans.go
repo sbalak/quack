@@ -16,14 +16,14 @@ type EMISplit struct {
 
 // LoanSchedule summarizes a forward reducing-balance loan projection.
 type LoanSchedule struct {
-	RemainingMonths          int
-	RemainingPrincipalPaise  int64
-	RemainingInterestPaise   int64
-	TotalRemainingPayable    int64
-	FinalEMIPaise            int64
-	MonthlyInterestNowPaise  int64
-	NegativeAmortization     bool
-	Capped                   bool
+	RemainingMonths         int
+	RemainingPrincipalPaise int64
+	RemainingInterestPaise  int64
+	TotalRemainingPayable   int64
+	FinalEMIPaise           int64
+	MonthlyInterestNowPaise int64
+	NegativeAmortization    bool
+	Capped                  bool
 }
 
 // RateChangePreview compares remaining schedule before and after an interest rate update.

@@ -17,15 +17,15 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"quack/server/internal/database"
 	"quack/server/internal/money"
 	"quack/server/internal/plan"
 	"quack/server/internal/store"
 )
 
 type Deps struct {
-	Pool *pgxpool.Pool
+	Pool *database.Pool
 }
 
 type authStore interface {
@@ -49,7 +49,7 @@ type authStore interface {
 var _ authStore = (*store.Store)(nil)
 
 type handler struct {
-	pool          *pgxpool.Pool
+	pool          *database.Pool
 	store         routeStore
 	auth          authStore
 	authLimiter   *rateLimiter
@@ -170,12 +170,12 @@ func newRouter(h *handler) http.Handler {
 	return r
 }
 
-// health does not require a token. The body is {"ok":true} when Postgres answers.
+// health does not require a token. The body is {"ok":true} when SQL Server answers.
 func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 	if h.pool != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
-		if err := h.pool.Ping(ctx); err != nil {
+		if err := h.pool.PingContext(ctx); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false})
 			return
 		}

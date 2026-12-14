@@ -4,15 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 
-	"quack/server/internal/db"
 	"quack/server/internal/money"
 )
 
@@ -116,24 +113,9 @@ func TestGenerateAndHashSessionToken(t *testing.T) {
 	}
 }
 
-func TestStoreAuthEndToEndPostgres(t *testing.T) {
-	dbURL := os.Getenv("QUACK_TEST_DATABASE_URL")
-	if dbURL == "" {
-		t.Skip("QUACK_TEST_DATABASE_URL not set")
-	}
+func TestStoreAuthEndToEndSQLServer(t *testing.T) {
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, dbURL)
-	if err != nil {
-		t.Fatalf("db.Connect: %v", err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
-	// Idempotent re-run must succeed cleanly.
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("db.Migrate second run: %v", err)
-	}
+	pool := testPool(t)
 
 	now := time.Now().UTC().Truncate(time.Second)
 	st := New(pool)
@@ -141,14 +123,15 @@ func TestStoreAuthEndToEndPostgres(t *testing.T) {
 
 	// 1. Seed a legacy passwordless user with existing book data.
 	legacyEmail := "legacy-auth-e2e@quack.local"
-	_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, legacyEmail)
+	_, _ = pool.Exec(ctx, `DELETE FROM book_members WHERE owner_user_id IN (SELECT id FROM users WHERE email = ?) OR member_user_id IN (SELECT id FROM users WHERE email = ?)`, legacyEmail, legacyEmail)
+	_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = ?`, legacyEmail)
 	var legacyID string
-	if err := pool.QueryRow(ctx, `INSERT INTO users (email) VALUES ($1) RETURNING id::text`, legacyEmail).Scan(&legacyID); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email) OUTPUT LOWER(CONVERT(varchar(36), INSERTED.id)) VALUES (?)`, legacyEmail).Scan(&legacyID); err != nil {
 		t.Fatalf("seed legacy user: %v", err)
 	}
 	defer func() { _ = st.DeleteUser(ctx, legacyID) }()
 
-	if err := st.tx(ctx, func(tx pgx.Tx) error {
+	if err := st.tx(ctx, func(tx sqlTx) error {
 		return ensureDefaultCategories(ctx, tx, legacyID)
 	}); err != nil {
 		t.Fatalf("ensureDefaultCategories for legacy user: %v", err)
@@ -215,7 +198,7 @@ func TestStoreAuthEndToEndPostgres(t *testing.T) {
 		t.Fatalf("DeleteUser: %v", err)
 	}
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM user_sessions WHERE user_id = $1`, legacyID).Scan(&count); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM user_sessions WHERE user_id = ?`, legacyID).Scan(&count); err != nil {
 		t.Fatalf("count user_sessions: %v", err)
 	}
 	if count != 0 {

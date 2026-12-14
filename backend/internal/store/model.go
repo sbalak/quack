@@ -235,6 +235,24 @@ type AmountInput struct {
 }
 
 type CreditCard struct {
+	ID           string      `json:"id"`
+	Name         string      `json:"name"`
+	Limit        money.Money `json:"limit"`
+	Used         money.Money `json:"used"`
+	DueDay       int         `json:"dueDay"`
+	StatementDay int         `json:"statementDay"`
+	MinPay       money.Money `json:"minPay"`
+	PayMode      string      `json:"payMode"`
+	Active       bool        `json:"active"`
+	InterestRate *float64    `json:"interestRate"`
+	Lender       string      `json:"lender"`
+	AutoPay      bool        `json:"autoPay"`
+	AutoPaySince string      `json:"-"`
+	CreatedAt    time.Time   `json:"createdAt"`
+	UpdatedAt    time.Time   `json:"updatedAt"`
+}
+
+type CreditCardInput struct {
 	ID           string       `json:"id"`
 	Name         string       `json:"name"`
 	Limit        money.Money  `json:"limit"`
@@ -244,41 +262,23 @@ type CreditCard struct {
 	MinPay       money.Money  `json:"minPay"`
 	PayMode      string       `json:"payMode"`
 	Active       bool         `json:"active"`
-	InterestRate *float64     `json:"interestRate"`
-	Lender       string       `json:"lender"`
-	AutoPay      bool         `json:"autoPay"`
-	AutoPaySince string       `json:"-"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	UpdatedAt    time.Time    `json:"updatedAt"`
-}
-
-type CreditCardInput struct {
-	ID           string           `json:"id"`
-	Name         string           `json:"name"`
-	Limit        money.Money      `json:"limit"`
-	Used         money.Money      `json:"used"`
-	DueDay       int              `json:"dueDay"`
-	StatementDay int              `json:"statementDay"`
-	MinPay       money.Money      `json:"minPay"`
-	PayMode      string           `json:"payMode"`
-	Active       bool             `json:"active"`
-	InterestRate Opt[float64]     `json:"interestRate"`
-	Lender       Opt[string]      `json:"lender"`
-	AutoPay      Opt[bool]        `json:"autoPay"`
+	InterestRate Opt[float64] `json:"interestRate"`
+	Lender       Opt[string]  `json:"lender"`
+	AutoPay      Opt[bool]    `json:"autoPay"`
 }
 
 type CreditCardEvent struct {
-	ID           string       `json:"id"`
-	CreditCardID string       `json:"creditCardId"`
-	EventType    string       `json:"eventType"`
-	EffectiveDate string      `json:"effectiveDate"`
-	BillingMonth string       `json:"billingMonth"`
-	Amount       money.Money  `json:"amount"`
-	PayMode      string       `json:"payMode"`
-	UsedAfter    *money.Money `json:"usedAfter"`
-	Note         string       `json:"note"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	UpdatedAt    time.Time    `json:"updatedAt"`
+	ID            string       `json:"id"`
+	CreditCardID  string       `json:"creditCardId"`
+	EventType     string       `json:"eventType"`
+	EffectiveDate string       `json:"effectiveDate"`
+	BillingMonth  string       `json:"billingMonth"`
+	Amount        money.Money  `json:"amount"`
+	PayMode       string       `json:"payMode"`
+	UsedAfter     *money.Money `json:"usedAfter"`
+	Note          string       `json:"note"`
+	CreatedAt     time.Time    `json:"createdAt"`
+	UpdatedAt     time.Time    `json:"updatedAt"`
 }
 
 type CreditCardEventInput struct {
@@ -398,24 +398,24 @@ type SpendInput struct {
 }
 
 type Book struct {
-	Positions             []Position             `json:"positions"`
-	Retirement            []Retirement           `json:"retirement"`
-	Liabilities           []Liability            `json:"liabilities"`
-	LiabilityEvents       []LiabilityEvent       `json:"liabilityEvents"`
-	Commitments           []Commitment           `json:"commitments"`
-	Categories            []LineCategory         `json:"categories"`
-	Lines                 []Line                 `json:"lines"`
-	Overrides             []MonthAmount          `json:"overrides"`
-	Paid                  []MonthAmount          `json:"paid"`
-	Actuals               []MonthAmount          `json:"actuals,omitempty"` // legacy alias; prefer Paid
-	CreditCards           []CreditCard           `json:"creditCards"`
-	CreditCardEvents      []CreditCardEvent      `json:"creditCardEvents"`
-	Subscriptions         []Subscription         `json:"subscriptions"`
-	SubscriptionPayments  []SubscriptionPayment  `json:"subscriptionPayments"`
-	Scenarios             []Scenario             `json:"scenarios"`
-	Placements            []Placement            `json:"placements"`
-	Spends                []Spend                `json:"spends"`
-	PinnedScenarioID      *string                `json:"pinnedScenarioId"`
+	Positions            []Position            `json:"positions"`
+	Retirement           []Retirement          `json:"retirement"`
+	Liabilities          []Liability           `json:"liabilities"`
+	LiabilityEvents      []LiabilityEvent      `json:"liabilityEvents"`
+	Commitments          []Commitment          `json:"commitments"`
+	Categories           []LineCategory        `json:"categories"`
+	Lines                []Line                `json:"lines"`
+	Overrides            []MonthAmount         `json:"overrides"`
+	Paid                 []MonthAmount         `json:"paid"`
+	Actuals              []MonthAmount         `json:"actuals,omitempty"` // legacy alias; prefer Paid
+	CreditCards          []CreditCard          `json:"creditCards"`
+	CreditCardEvents     []CreditCardEvent     `json:"creditCardEvents"`
+	Subscriptions        []Subscription        `json:"subscriptions"`
+	SubscriptionPayments []SubscriptionPayment `json:"subscriptionPayments"`
+	Scenarios            []Scenario            `json:"scenarios"`
+	Placements           []Placement           `json:"placements"`
+	Spends               []Spend               `json:"spends"`
+	PinnedScenarioID     *string               `json:"pinnedScenarioId"`
 }
 
 type ImportBook struct {

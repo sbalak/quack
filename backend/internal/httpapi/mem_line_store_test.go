@@ -49,7 +49,9 @@ func (t *testLineStore) CreateRetirement(context.Context, string, store.Retireme
 func (t *testLineStore) UpdateRetirement(context.Context, string, string, store.RetirementInput) (store.Retirement, error) {
 	return store.Retirement{}, t.memNotImpl()
 }
-func (t *testLineStore) DeleteRetirement(context.Context, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) DeleteRetirement(context.Context, string, string) error {
+	return t.memNotImpl()
+}
 
 func (t *testLineStore) CreateLiability(context.Context, string, store.LiabilityInput) (store.Liability, error) {
 	return store.Liability{}, t.memNotImpl()
@@ -71,7 +73,9 @@ func (t *testLineStore) CreateCommitment(context.Context, string, store.Commitme
 func (t *testLineStore) UpdateCommitment(context.Context, string, string, store.CommitmentInput) (store.Commitment, error) {
 	return store.Commitment{}, t.memNotImpl()
 }
-func (t *testLineStore) DeleteCommitment(context.Context, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) DeleteCommitment(context.Context, string, string) error {
+	return t.memNotImpl()
+}
 
 func (t *testLineStore) CreateCard(context.Context, string, store.CreditCardInput) (store.CreditCard, error) {
 	return store.CreditCard{}, t.memNotImpl()
@@ -93,7 +97,9 @@ func (t *testLineStore) CreateSubscription(context.Context, string, store.Subscr
 func (t *testLineStore) UpdateSubscription(context.Context, string, string, store.SubscriptionInput) (store.Subscription, error) {
 	return store.Subscription{}, t.memNotImpl()
 }
-func (t *testLineStore) DeleteSubscription(context.Context, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) DeleteSubscription(context.Context, string, string) error {
+	return t.memNotImpl()
+}
 func (t *testLineStore) MarkSubscriptionPaid(context.Context, string, string, store.SubscriptionPaymentInput) (store.SubscriptionPaymentResult, error) {
 	return store.SubscriptionPaymentResult{}, t.memNotImpl()
 }
@@ -126,15 +132,21 @@ func (t *testLineStore) DeleteSpend(context.Context, string, string) error { ret
 func (t *testLineStore) SetOverride(context.Context, string, string, string, money.Money) (store.MonthAmount, error) {
 	return store.MonthAmount{}, t.memNotImpl()
 }
-func (t *testLineStore) ClearOverride(context.Context, string, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) ClearOverride(context.Context, string, string, string) error {
+	return t.memNotImpl()
+}
 func (t *testLineStore) SetActual(context.Context, string, string, string, money.Money) (store.MonthAmount, error) {
 	return store.MonthAmount{}, t.memNotImpl()
 }
-func (t *testLineStore) ClearActual(context.Context, string, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) ClearActual(context.Context, string, string, string) error {
+	return t.memNotImpl()
+}
 func (t *testLineStore) SetPaid(context.Context, string, string, string, money.Money) (store.MonthAmount, error) {
 	return store.MonthAmount{}, t.memNotImpl()
 }
-func (t *testLineStore) ClearPaid(context.Context, string, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) ClearPaid(context.Context, string, string, string) error {
+	return t.memNotImpl()
+}
 func (t *testLineStore) UseLoggedAsActual(context.Context, string, string, string) (store.MonthAmount, error) {
 	return store.MonthAmount{}, t.memNotImpl()
 }
@@ -147,11 +159,11 @@ func (m *memAuthStore) memCreateLine(userID string, in store.LineInput) (store.L
 	defer m.mu.Unlock()
 	now := m.now()
 	line := store.Line{
-		ID:     m.nextID(),
-		Group:  in.Group,
-		Name:   in.Name,
-		Amount: in.Amount,
-		Sort:   in.Sort,
+		ID:        m.nextID(),
+		Group:     in.Group,
+		Name:      in.Name,
+		Amount:    in.Amount,
+		Sort:      in.Sort,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
