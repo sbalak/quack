@@ -19,10 +19,10 @@ import type { IoniconName } from "./ui";
 
 type AuthMode = "login" | "register";
 
-const SOCIAL_PROVIDERS: { id: string; label: string; icon: IoniconName }[] = [
-  { id: "google", label: "Google", icon: "logo-google" },
-  { id: "facebook", label: "Facebook", icon: "logo-facebook" },
-  { id: "apple", label: "Apple", icon: "logo-apple" },
+const SOCIAL_PROVIDERS: { id: string; label: string; icon: IoniconName; iconColor: string }[] = [
+  { id: "apple", label: "Apple", icon: "logo-apple", iconColor: colors.ink },
+  { id: "google", label: "Google", icon: "logo-google", iconColor: "#4285F4" },
+  { id: "facebook", label: "Facebook", icon: "logo-facebook", iconColor: "#1877F2" },
 ];
 
 export function normalizeEmail(raw: string) {
@@ -371,22 +371,25 @@ export function SignInScreen({
                 <View style={styles.dividerLine} />
               </View>
 
-              <View style={styles.socialRow}>
+              <View style={styles.socialStack}>
                 {SOCIAL_PROVIDERS.map((provider) => (
                   <Pressable
                     key={provider.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`${provider.label} sign-in coming soon`}
+                    accessibilityLabel={`Continue with ${provider.label}`}
+                    accessibilityHint={`${provider.label} sign-in coming soon`}
                     onPress={() =>
                       setSocialNotice(`${provider.label} sign-in is coming soon. Use email and password for now.`)
                     }
                     style={({ pressed }) => [styles.socialButton, pressed && styles.socialPressed]}
                   >
-                    <Text style={styles.soonText}>Soon</Text>
-                    <Ionicons name={provider.icon} size={18} color={colors.ink} />
+                    <View style={styles.socialIcon}>
+                      <Ionicons name={provider.icon} size={20} color={provider.iconColor} />
+                    </View>
                     <Text style={styles.socialLabel} numberOfLines={1}>
-                      {provider.label}
+                      Continue with {provider.label}
                     </Text>
+                    <View style={styles.socialIcon} />
                   </Pressable>
                 ))}
               </View>
@@ -708,40 +711,42 @@ const styles = StyleSheet.create({
     fontFamily: fonts.uiMedium,
     flexShrink: 0,
   },
-  socialRow: {
+  socialStack: {
     width: "100%",
     minWidth: 0,
-    flexDirection: "row",
-    gap: 8,
+    gap: 10,
   },
   socialButton: {
-    flex: 1,
+    width: "100%",
     minWidth: 0,
+    minHeight: 48,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 0,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+    borderColor: colors.borderNeutral,
+    borderRadius: 999,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    overflow: "hidden",
   },
   socialPressed: {
     opacity: 0.82,
   },
-  soonText: {
-    color: colors.muted,
-    fontSize: 11,
-    lineHeight: 14,
-    fontFamily: fonts.uiMedium,
+  socialIcon: {
+    width: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   socialLabel: {
+    flex: 1,
+    minWidth: 0,
     color: colors.ink,
-    fontSize: 12,
-    lineHeight: 16,
-    fontFamily: fonts.uiMedium,
-    maxWidth: "100%",
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fonts.uiSemi,
+    textAlign: "center",
   },
   socialNoticeText: {
     width: "100%",
