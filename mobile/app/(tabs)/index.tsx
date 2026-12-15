@@ -135,7 +135,7 @@ export default function DashboardScreen() {
         <Card>
           <EmptyState
             title="Your book is empty"
-            body="Add income and expense lines on Month. Log a purchase on Spend. Add investments on Wealth when you want net worth."
+            body="On Month, income is money that comes in and expenses are money that goes out, grouped into categories. Log a purchase on Spend. Add investments on Wealth when you want net worth."
           />
         </Card>
       ) : hasBalances ? (
@@ -173,7 +173,7 @@ export default function DashboardScreen() {
         <Card>
           <EmptyState
             title="No month plan"
-            body="Open Month and add income, then the lines you spend on. Surplus shows up after those amounts exist."
+            body="Open Month. Income is money in. Expenses are money out, grouped into categories you can rename. Surplus shows up after those amounts exist."
           />
         </Card>
       ) : null}
@@ -332,8 +332,8 @@ export default function DashboardScreen() {
           {confirmResetBook ? (
             <View style={styles.deleteConfirmBox}>
               <Text style={styles.deleteConfirmText}>
-                This wipes your book and loads a small starter template (Salary, Rent, Electricity, Groceries, Eating
-                out). A JSON backup downloads first so you can import later.
+                This wipes your book and loads a starter: Salary under Income, plus sample expenses under Housing and
+                Groceries. You can rename or replace those categories. A JSON backup downloads first.
               </Text>
               <View style={styles.deleteConfirmActions}>
                 <ActionButton

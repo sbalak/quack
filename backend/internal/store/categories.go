@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+
+	"quack/server/internal/plan"
 )
 
 const categoryCols = `LOWER(CONVERT(varchar(36), id)), [key], label, kind, sort, builtin, created_at, updated_at`
@@ -47,10 +49,7 @@ func ensureDefaultCategories(ctx context.Context, tx sqlTx, userID string) error
 	_, err := tx.Exec(ctx, `
 		IF NOT EXISTS (SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = 'income')
 			INSERT INTO line_categories (user_id, [key], label, kind, sort, builtin)
-			VALUES (?, 'income', 'Income', 'income', 0, 1);
-		IF NOT EXISTS (SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = 'miscellaneous')
-			INSERT INTO line_categories (user_id, [key], label, kind, sort, builtin)
-			VALUES (?, 'miscellaneous', 'Misc expenses', 'expense', 1, 1);`, userID, userID, userID, userID)
+			VALUES (?, 'income', 'Income', 'income', 0, 1);`, userID, userID)
 	return err
 }
 
@@ -61,10 +60,25 @@ type starterLine struct {
 	Sort   int
 }
 
-// Minimal starter: one editable income line at ₹0. No sample expenses —
-// users add categories/items that match how they actually spend.
+type sampleExpense struct {
+	Key      string
+	Label    string
+	Sort     int
+	LineName string
+	Amount   string
+}
+
+const starterSalaryAmount = "100000"
+
+// Income stays a built-in bucket. Expense samples are ordinary categories so a
+// new book can rename, remove, and replace them.
 var starterLines = []starterLine{
-	{"Salary", "income", "0", 1},
+	{"Salary", "income", starterSalaryAmount, 1},
+}
+
+var sampleExpenses = []sampleExpense{
+	{Key: "housing", Label: "Housing", Sort: 1, LineName: "Rent", Amount: "25000"},
+	{Key: "groceries", Label: "Groceries", Sort: 2, LineName: "Groceries", Amount: "8000"},
 }
 
 func seedStarterTemplate(ctx context.Context, tx sqlTx, userID, startMonth string) error {
@@ -79,18 +93,108 @@ func seedStarterTemplate(ctx context.Context, tx sqlTx, userID, startMonth strin
 		return nil
 	}
 	for _, row := range starterLines {
-		id, err := newID()
-		if err != nil {
+		if err := insertStarterLine(ctx, tx, userID, startMonth, row.Group, row.Name, row.Amount, row.Sort); err != nil {
 			return err
 		}
+	}
+	return insertSampleExpenses(ctx, tx, userID, startMonth)
+}
+
+func insertStarterLine(ctx context.Context, tx sqlTx, userID, startMonth, group, name, amount string, sort int) error {
+	id, err := newID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO template_lines (id, user_id, grp, name, amount, sort, start_month)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, group, name, amount, sort, startMonth)
+	return err
+}
+
+func insertSampleExpenses(ctx context.Context, tx sqlTx, userID, startMonth string) error {
+	for _, sample := range sampleExpenses {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO template_lines (id, user_id, grp, name, amount, sort, start_month)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			id, userID, row.Group, row.Name, row.Amount, row.Sort, startMonth); err != nil {
+			IF NOT EXISTS (SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = ?)
+				INSERT INTO line_categories (user_id, [key], label, kind, sort, builtin)
+				VALUES (?, ?, ?, 'expense', ?, 0);`,
+			userID, sample.Key, userID, sample.Key, sample.Label, sample.Sort); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM template_lines WHERE user_id = ? AND grp = ?`, userID, sample.Key).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if err := insertStarterLine(ctx, tx, userID, startMonth, sample.Key, sample.LineName, sample.Amount, 1); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// bookNeedsSampleExpenses is true only for the previous starter: Income, an empty
+// Misc expenses bucket, and no expense lines. After samples are added, Misc is
+// removed, so deleting Housing or Groceries later does not bring them back.
+func bookNeedsSampleExpenses(book Book) bool {
+	for _, line := range book.Lines {
+		if line.Group != "income" {
+			return false
+		}
+	}
+	hasMisc := false
+	hasHousing := false
+	for _, cat := range book.Categories {
+		if cat.Key == "miscellaneous" {
+			hasMisc = true
+		}
+		if cat.Key == "housing" {
+			hasHousing = true
+		}
+	}
+	return hasMisc && !hasHousing
+}
+
+// applySampleExpenses fills an untouched book (income only, no expense lines)
+// with the same samples a new registration gets, and sets a zero Salary line to
+// the starter amount when that is the only income line.
+func (s *Store) applySampleExpenses(ctx context.Context, userID string) error {
+	startMonth := plan.CurrentMonth(s.clock())
+	return s.tx(ctx, func(tx sqlTx) error {
+		if err := tx.QueryRow(ctx, `
+			SELECT LOWER(CONVERT(varchar(36), id))
+			FROM users WITH (UPDLOCK, HOLDLOCK)
+			WHERE id = ?`, userID).Scan(new(string)); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM template_lines WHERE user_id = ? AND grp <> 'income'`, userID).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		if err := insertSampleExpenses(ctx, tx, userID, startMonth); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM line_categories
+			WHERE user_id = ? AND [key] = 'miscellaneous'
+				AND NOT EXISTS (
+					SELECT 1 FROM template_lines WHERE user_id = ? AND grp = 'miscellaneous'
+				)`, userID, userID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			UPDATE template_lines
+			SET amount = ?, updated_at = SYSUTCDATETIME()
+			WHERE user_id = ? AND grp = 'income' AND name = 'Salary' AND amount = 0
+				AND (SELECT COUNT(*) FROM template_lines WHERE user_id = ? AND grp = 'income') = 1`,
+			starterSalaryAmount, userID, userID)
+		return err
+	})
 }
 
 func slugifyCategoryKey(label string) string {

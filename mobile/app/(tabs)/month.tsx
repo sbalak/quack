@@ -42,12 +42,18 @@ import {
 } from "../../lib/subscriptions";
 import {
   CATEGORY_HELP_SHORT,
+  EXPENSE_SECTION_HELP,
+  INCOME_SECTION_HELP,
+  canRemoveCategory,
+  canRenameCategory,
+  categoriesForLinePicker,
   categoriesOrBuiltin,
   expenseCategories,
   isIncomeGroup,
+  showExpenseCategory,
   slugifyCategoryKey,
 } from "../../lib/categories";
-import type { Cadence, Commitment, Direction, ForecastMode, LineGroup, TemplateLine } from "../../lib/types";
+import type { Cadence, Commitment, Direction, ForecastMode, LineCategory, LineGroup, TemplateLine } from "../../lib/types";
 import { CADENCE_LABEL, SUBSCRIPTION_CADENCE_LABEL } from "../../lib/types";
 
 function lineFieldsPlanFor(categories: { key: string; label: string }[]): Field[] {
@@ -154,6 +160,9 @@ export default function MonthScreen() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [categoryNotice, setCategoryNotice] = useState("");
+  const [renamingCategoryId, setRenamingCategoryId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [confirmRemoveCategoryId, setConfirmRemoveCategoryId] = useState<string | null>(null);
 
   const startMonth = useMemo(() => bookStartMonth(store, now), [store, now]);
   const activeMonth = monthIndex(month) < monthIndex(startMonth) ? startMonth : month;
@@ -193,6 +202,134 @@ export default function MonthScreen() {
     monthSubs.length === 0 &&
     forecast.cardsDue.length === 0 &&
     forecast.setAsides === 0;
+  const pickerCategories = useMemo(
+    () => categoriesForLinePicker(store.categories, store.lines.map((line) => line.group)),
+    [store.categories, store.lines],
+  );
+  const newLineGroup = pickerCategories.find((item) => !isIncomeGroup(store.categories, item.key))?.key ?? "income";
+  const incomeRows = effective.filter((item) => isIncomeGroup(store.categories, item.group));
+  const expenseGroups = categoriesOrBuiltin(store.categories).filter((group) => !isIncomeGroup(store.categories, group.key));
+
+  function beginRename(group: LineCategory) {
+    setAddingCategory(false);
+    setCategoryNotice("");
+    setConfirmRemoveCategoryId(null);
+    setRenamingCategoryId(group.id);
+    setRenameValue(group.label);
+  }
+
+  function submitRename(group: LineCategory) {
+    const label = renameValue.trim();
+    if (!label) {
+      setCategoryNotice("Enter a category name.");
+      return;
+    }
+    const known = categoriesOrBuiltin(store.categories);
+    if (known.some((item) => item.id !== group.id && item.label.toLowerCase() === label.toLowerCase())) {
+      setCategoryNotice("That category already exists.");
+      return;
+    }
+    setCategoryBusy(true);
+    setCategoryNotice("");
+    void store
+      .saveCategory({ label, kind: group.kind, sort: group.sort }, group.id)
+      .then(() => {
+        setRenamingCategoryId(null);
+        setRenameValue("");
+        setCategoryBusy(false);
+        setNotice(`Renamed category to ${label}. Lines under it stay put.`);
+      })
+      .catch((cause: unknown) => {
+        setCategoryBusy(false);
+        setCategoryNotice(cause instanceof Error ? cause.message : "Could not rename this category.");
+      });
+  }
+
+  function submitRemoveCategory(group: LineCategory) {
+    setCategoryBusy(true);
+    setCategoryNotice("");
+    void store
+      .deleteCategory(group.id)
+      .then(() => {
+        setConfirmRemoveCategoryId(null);
+        setCategoryBusy(false);
+        setNotice(`Removed ${group.label}. Add a category whenever you want it back.`);
+      })
+      .catch((cause: unknown) => {
+        setCategoryBusy(false);
+        setCategoryNotice(cause instanceof Error ? cause.message : "Could not remove this category.");
+      });
+  }
+
+  function renderPlanLines(rows: TemplateLine[], expense: boolean) {
+    return rows.map((item, index) => {
+      const override = store.overrides.some((entry) => entry.lineId === item.id && entry.month === activeMonth);
+      const paid = paidRows.find((entry) => entry.lineId === item.id && entry.month === activeMonth);
+      const baseline = store.lines.find((entry) => entry.id === item.id);
+      const planAmount = baseline
+        ? (linesForMonth([baseline], store.overrides, activeMonth, paidRows, "plan", store.spends)[0]?.amount ??
+          baseline.amount)
+        : item.amount;
+      const logged = expense ? loggedAmount(store.spends, activeMonth, item.id) : 0;
+      const detail = expense
+        ? `Plan ${formatInr(planAmount)}${override ? " this month" : ""}${
+            paid ? ` · Paid ${formatInr(paid.amount)}` : ""
+          }${logged > 0 ? ` · Logged ${formatInr(logged)}` : ""}`
+        : effectiveMode === "paid"
+          ? paid
+            ? `Paid · plan ${formatInr(planAmount)}`
+            : "Using plan (no paid yet)"
+          : override && baseline
+            ? `This month · usual ${formatInr(baseline.amount)}`
+            : "Every month";
+      return (
+        <View key={item.id} style={styles.lineItem}>
+          <RowButton
+            divider={index > 0}
+            title={item.name}
+            detail={detail}
+            meta={formatInr(item.amount)}
+            onPress={() => {
+              setLineNotice("");
+              setLineBusy(false);
+              setLine(baseline ?? item);
+            }}
+          />
+          {expense && !isFuture && logged > 0 ? (
+            <View style={styles.inlineAction}>
+              <ActionButton
+                label={
+                  applyingLoggedLineId === item.id
+                    ? "Applying…"
+                    : paid && Math.abs(paid.amount - logged) < 0.00001
+                      ? "Logged is paid"
+                      : "Use logged as paid"
+                }
+                icon="checkmark-done-outline"
+                variant="ghost"
+                disabled={applyingLoggedLineId !== null}
+                onPress={() => {
+                  if (applyingLoggedLineId) return;
+                  setNotice("");
+                  setApplyingLoggedLineId(item.id);
+                  setMode("paid");
+                  void store
+                    .useLoggedAsPaid(activeMonth, item.id)
+                    .then(() => {
+                      setNotice(`Paid set to logged ${formatInr(logged)} for ${item.name}.`);
+                    })
+                    .catch((cause: unknown) => {
+                      setNotice(cause instanceof Error ? cause.message : "Could not use the logged total.");
+                    })
+                    .finally(() => setApplyingLoggedLineId(null));
+                }}
+              />
+            </View>
+          ) : null}
+        </View>
+      );
+    });
+  }
 
   return (
     <Screen>
@@ -254,7 +391,7 @@ export default function MonthScreen() {
         <Card>
           <EmptyState
             title="No surplus yet"
-            body="Add income and expense lines below. Income is for salary and other money in. Misc expenses is a catch-all until you add categories that match how you spend. Surplus is income minus those lines, EMIs, card payments, and money set aside."
+            body="Income below is money that comes in. Expenses are money that goes out, grouped into categories you can rename. Surplus is income minus those lines, EMIs, card payments, and money set aside."
           />
         </Card>
       ) : (
@@ -287,98 +424,133 @@ export default function MonthScreen() {
         <Card>
           <EmptyState
             title="No income or expense lines in this month"
-            body="Add categories that match how you spend (Work, Groceries…), then add items under them — or create items from Spend. Income is for money in; Misc expenses is a catch-all until you add your own."
+            body="Income lines are money that comes in. Expense categories are money that goes out. Add a line, or open an earlier month where these amounts already apply."
           />
         </Card>
       ) : null}
 
-      {categoriesOrBuiltin(store.categories).map((group) => {
-        const rows = effective.filter((item) => item.group === group.key);
-        const expense = !isIncomeGroup(store.categories, group.key);
-        const isBuiltin = Boolean(group.builtin || group.id.startsWith("builtin-"));
-        // Show empty custom expense categories so a just-added one is obvious (skip empty builtins).
-        if (rows.length === 0 && (!expense || isBuiltin)) return null;
-        return (
-          <Section key={group.key} title={group.label}>
-            <Card>
-              {rows.length === 0 ? (
-                <EmptyState
-                  title="No items yet"
-                  body="Add a monthly line in this category, or create items from Spend."
-                />
-              ) : null}
-              {rows.map((item, index) => {
-                const override = store.overrides.some((entry) => entry.lineId === item.id && entry.month === activeMonth);
-                const paid = paidRows.find((entry) => entry.lineId === item.id && entry.month === activeMonth);
-                const baseline = store.lines.find((entry) => entry.id === item.id);
-                const planAmount = baseline
-                  ? (linesForMonth([baseline], store.overrides, activeMonth, paidRows, "plan", store.spends)[0]?.amount ??
-                    baseline.amount)
-                  : item.amount;
-                const expense = !isIncomeGroup(store.categories, group.key);
-                const logged = expense ? loggedAmount(store.spends, activeMonth, item.id) : 0;
-                const detail = expense
-                  ? `Plan ${formatInr(planAmount)}${override ? " this month" : ""}${
-                      paid ? ` · Paid ${formatInr(paid.amount)}` : ""
-                    }${logged > 0 ? ` · Logged ${formatInr(logged)}` : ""}`
-                  : effectiveMode === "paid"
-                    ? paid
-                      ? `Paid · plan ${formatInr(planAmount)}`
-                      : "Using plan (no paid yet)"
-                    : override && baseline
-                      ? `This month · usual ${formatInr(baseline.amount)}`
-                      : "Every month";
-                return (
-                  <View key={item.id} style={styles.lineItem}>
-                    <RowButton
-                      divider={index > 0}
-                      title={item.name}
-                      detail={detail}
-                      meta={formatInr(item.amount)}
+      <Section title="Income">
+        <View style={styles.sectionIntro}>
+          <Muted>{INCOME_SECTION_HELP}</Muted>
+        </View>
+        <Card>
+          {incomeRows.length === 0 ? (
+            <EmptyState title="No income this month" body="Add a monthly line and choose Income. Salary is the usual starting point." />
+          ) : (
+            renderPlanLines(incomeRows, false)
+          )}
+        </Card>
+      </Section>
+
+      <Section title="Expenses">
+        <View style={styles.sectionIntro}>
+          <Muted>{EXPENSE_SECTION_HELP}</Muted>
+        </View>
+        {categoryNotice && !addingCategory ? <Text style={styles.notice}>{categoryNotice}</Text> : null}
+        {expenseGroups.every((group) => {
+          const rows = effective.filter((item) => item.group === group.key);
+          return !showExpenseCategory(group, rows.length > 0);
+        }) ? (
+          <Card>
+            <EmptyState
+              title="No expense categories"
+              body="Add a category such as Transport, then put monthly lines under it."
+            />
+          </Card>
+        ) : null}
+        {expenseGroups.map((group) => {
+          const rows = effective.filter((item) => item.group === group.key);
+          if (!showExpenseCategory(group, rows.length > 0)) return null;
+          const renaming = renamingCategoryId === group.id;
+          return (
+            <View key={group.key} style={styles.categoryBlock}>
+              {renaming ? (
+                <View style={styles.categoryRename}>
+                  <TextInput
+                    value={renameValue}
+                    onChangeText={setRenameValue}
+                    editable={!categoryBusy}
+                    placeholder="Category name"
+                    placeholderTextColor={colors.muted}
+                    style={styles.categoryInput}
+                    autoFocus
+                  />
+                  <View style={styles.categoryActions}>
+                    <ActionButton
+                      label={categoryBusy ? "Saving…" : "Save name"}
+                      icon="checkmark-outline"
+                      variant="primary"
+                      disabled={categoryBusy}
+                      onPress={() => submitRename(group)}
+                    />
+                    <ActionButton
+                      label="Cancel"
+                      variant="secondary"
+                      disabled={categoryBusy}
                       onPress={() => {
-                        setLineNotice("");
-                        setLineBusy(false);
-                        setLine(baseline ?? item);
+                        setRenamingCategoryId(null);
+                        setRenameValue("");
+                        setCategoryNotice("");
                       }}
                     />
-                    {expense && !isFuture && logged > 0 ? (
-                      <View style={styles.inlineAction}>
-                        <ActionButton
-                          label={
-                            applyingLoggedLineId === item.id
-                              ? "Applying…"
-                              : paid && Math.abs(paid.amount - logged) < 0.00001
-                                ? "Logged is paid"
-                                : "Use logged as paid"
-                          }
-                          icon="checkmark-done-outline"
-                          variant="ghost"
-                          disabled={applyingLoggedLineId !== null}
-                          onPress={() => {
-                            if (applyingLoggedLineId) return;
-                            setNotice("");
-                            setApplyingLoggedLineId(item.id);
-                            setMode("paid");
-                            void store
-                              .useLoggedAsPaid(activeMonth, item.id)
-                              .then(() => {
-                                setNotice(`Paid set to logged ${formatInr(logged)} for ${item.name}.`);
-                              })
-                              .catch((cause: unknown) => {
-                                setNotice(cause instanceof Error ? cause.message : "Could not use the logged total.");
-                              })
-                              .finally(() => setApplyingLoggedLineId(null));
-                          }}
-                        />
-                      </View>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.categoryHead}>
+                  <Text style={styles.categoryName}>{group.label}</Text>
+                  <View style={styles.categoryTools}>
+                    {canRenameCategory(group) ? (
+                      <Pressable disabled={categoryBusy} onPress={() => beginRename(group)} hitSlop={8}>
+                        <Text style={styles.categoryTool}>Rename</Text>
+                      </Pressable>
+                    ) : null}
+                    {canRemoveCategory(group) ? (
+                      <Pressable
+                        disabled={categoryBusy}
+                        onPress={() => {
+                          setRenamingCategoryId(null);
+                          setCategoryNotice("");
+                          setConfirmRemoveCategoryId(group.id);
+                        }}
+                        hitSlop={8}
+                      >
+                        <Text style={styles.categoryToolMuted}>Remove</Text>
+                      </Pressable>
                     ) : null}
                   </View>
-                );
-              })}
-            </Card>
-          </Section>
-        );
-      })}
+                </View>
+              )}
+              {confirmRemoveCategoryId === group.id ? (
+                <View style={styles.categoryRename}>
+                  <Muted>Remove {group.label} and the lines under it? You can add a new category later.</Muted>
+                  <View style={styles.categoryActions}>
+                    <ActionButton
+                      label={categoryBusy ? "Removing…" : "Remove category"}
+                      icon="trash-outline"
+                      variant="danger"
+                      disabled={categoryBusy}
+                      onPress={() => submitRemoveCategory(group)}
+                    />
+                    <ActionButton
+                      label="Cancel"
+                      variant="secondary"
+                      disabled={categoryBusy}
+                      onPress={() => setConfirmRemoveCategoryId(null)}
+                    />
+                  </View>
+                </View>
+              ) : null}
+              <Card>
+                {rows.length === 0 ? (
+                  <EmptyState title="No items yet" body="Add a monthly line and choose this category." />
+                ) : (
+                  renderPlanLines(rows, true)
+                )}
+              </Card>
+            </View>
+          );
+        })}
+      </Section>
 
       <View style={styles.lineActions}>
         <AddButton
@@ -398,6 +570,8 @@ export default function MonthScreen() {
           disabled={categoryBusy}
           onPress={() => {
             setCategoryNotice("");
+            setRenamingCategoryId(null);
+            setConfirmRemoveCategoryId(null);
             setAddingCategory((prev) => !prev);
             setNewCategoryName("");
           }}
@@ -410,7 +584,7 @@ export default function MonthScreen() {
             value={newCategoryName}
             onChangeText={setNewCategoryName}
             editable={!categoryBusy}
-            placeholder="e.g. Work"
+            placeholder="e.g. Transport"
             placeholderTextColor={colors.muted}
             style={styles.categoryInput}
             autoFocus
@@ -425,7 +599,7 @@ export default function MonthScreen() {
               onPress={() => {
                 const label = newCategoryName.trim();
                 if (!label) {
-                  setCategoryNotice("Enter a category name like Work.");
+                  setCategoryNotice("Enter a category name like Transport.");
                   return;
                 }
                 const key = slugifyCategoryKey(label);
@@ -738,7 +912,7 @@ export default function MonthScreen() {
         title={line === "new" ? "New line" : effectiveMode === "paid" ? "Record paid" : "Edit plan"}
         fields={
           line === "new" || effectiveMode === "plan"
-            ? lineFieldsPlanFor(categoriesOrBuiltin(store.categories))
+            ? lineFieldsPlanFor(pickerCategories)
             : lineFieldsPaid
         }
         notice={lineNotice}
@@ -760,7 +934,7 @@ export default function MonthScreen() {
                     ? "month"
                     : "baseline",
                 }
-            : { name: "", group: "miscellaneous", amount: "0", startMonth: activeMonth, scope: "baseline" }
+            : { name: "", group: newLineGroup, amount: "0", startMonth: activeMonth, scope: "baseline" }
         }
         onClose={() => {
           if (lineBusy) return;
@@ -800,7 +974,7 @@ export default function MonthScreen() {
           setLineNotice("");
           setLineBusy(true);
 
-          const group = (values.group || existing?.group || "miscellaneous") as LineGroup;
+          const group = (values.group || existing?.group || newLineGroup) as LineGroup;
           const name = values.name.trim() || "Line";
           if (values.scope === "month" && existing) {
             void store
@@ -997,6 +1171,22 @@ const styles = StyleSheet.create({
     fontFamily: fonts.ui,
   },
   categoryActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  sectionIntro: { paddingHorizontal: 4, marginTop: -2 },
+  categoryBlock: { width: "100%", minWidth: 0, gap: 8 },
+  categoryHead: {
+    width: "100%",
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  categoryName: { color: colors.ink, fontSize: 16, lineHeight: 22, fontFamily: fonts.uiSemi, flex: 1 },
+  categoryTools: { flexDirection: "row", alignItems: "center", gap: 12 },
+  categoryTool: { color: colors.emerald, fontSize: 12, lineHeight: 16, fontFamily: fonts.uiSemi },
+  categoryToolMuted: { color: colors.muted, fontSize: 12, lineHeight: 16, fontFamily: fonts.uiMedium },
+  categoryRename: { width: "100%", minWidth: 0, gap: 8 },
   notice: { color: colors.coral, fontSize: 13, lineHeight: 18, fontFamily: fonts.uiMedium },
   successNotice: { color: colors.green, fontSize: 13, lineHeight: 18, fontFamily: fonts.uiMedium },
 });

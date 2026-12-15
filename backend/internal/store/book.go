@@ -465,6 +465,22 @@ func (s *Store) Books(ctx context.Context, userID string) (Book, error) {
 			return Book{}, err
 		}
 	}
+	if bookNeedsSampleExpenses(book) {
+		if err := s.applySampleExpenses(ctx, userID); err != nil {
+			return Book{}, err
+		}
+		err = s.txReadOnly(ctx, func(tx sqlTx) error {
+			loaded, err := loadBook(ctx, tx, userID)
+			if err != nil {
+				return err
+			}
+			book = loaded
+			return nil
+		})
+		if err != nil {
+			return Book{}, err
+		}
+	}
 	loanIDs := loanAutoPayCandidates(book, plan.TodayIST(now))
 	cardIDs := cardAutoPayCandidates(book, plan.TodayIST(now))
 	subIDs := subscriptionAutoPayCandidates(book, plan.TodayIST(now))

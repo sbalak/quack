@@ -577,7 +577,7 @@ func TestHTTPSharingEndToEndSQLServer(t *testing.T) {
 	}
 
 	lineRec := doJSON(t, router, http.MethodPost, "/v1/lines", map[string]any{
-		"group": "miscellaneous", "name": "Groceries", "amount": 15000, "sort": 1,
+		"group": "housing", "name": "Groceries", "amount": 15000, "sort": 1,
 	}, wifeHdr)
 	if lineRec.Code != http.StatusCreated {
 		t.Fatalf("wife create line status = %d; body=%s", lineRec.Code, lineRec.Body.String())
@@ -615,7 +615,7 @@ func TestHTTPSharingEndToEndSQLServer(t *testing.T) {
 	var ownerBook store.Book
 	_ = json.Unmarshal(ownerBookRec.Body.Bytes(), &ownerBook)
 	if len(ownerBook.Liabilities) != 1 || len(ownerBook.LiabilityEvents) != 1 ||
-		len(ownerBook.Lines) != 2 || len(ownerBook.Overrides) != 1 ||
+		len(ownerBook.Lines) != 4 || len(ownerBook.Overrides) != 1 ||
 		len(ownerBook.Actuals) != 1 || len(ownerBook.Spends) != 1 ||
 		len(ownerBook.Scenarios) != 1 || ownerBook.PinnedScenarioID == nil || *ownerBook.PinnedScenarioID != scen.ID {
 		t.Fatalf("owner book did not reflect all member writes: %+v", ownerBook)

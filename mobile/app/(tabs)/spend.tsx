@@ -7,15 +7,18 @@ import { colors, fonts } from "../../components/theme";
 import {
   CATEGORY_HELP,
   CATEGORY_HELP_SHORT,
+  canRemoveCategory,
+  canRenameCategory,
   categoryLabel,
   expenseCategories,
+  showExpenseCategory,
   slugifyCategoryKey,
 } from "../../lib/categories";
 import { currentDay } from "../../lib/history";
 import { formatInr, parseMoney } from "../../lib/money";
 import { currentMonth, formatMonth } from "../../lib/months";
 import { useStore } from "../../lib/store";
-import type { PaidVia } from "../../lib/types";
+import type { LineCategory, PaidVia } from "../../lib/types";
 import { PAID_VIA_LABEL, SPEND_APP_OPTIONS } from "../../lib/types";
 
 const PAID_VIA_OPTIONS = Object.keys(PAID_VIA_LABEL) as Exclude<PaidVia, "">[];
@@ -48,9 +51,17 @@ export default function SpendScreen() {
   const [newItemName, setNewItemName] = useState("");
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [renamingCategoryId, setRenamingCategoryId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [manageBusy, setManageBusy] = useState(false);
 
-  const groups = useMemo(() => expenseCategories(store.categories), [store.categories]);
+  const groups = useMemo(
+    () =>
+      expenseCategories(store.categories).filter((group) =>
+        showExpenseCategory(group, store.lines.some((line) => line.group === group.key)),
+      ),
+    [store.categories, store.lines],
+  );
 
   const expenseLines = useMemo(
     () =>
@@ -199,7 +210,7 @@ export default function SpendScreen() {
   async function createCategory() {
     const label = newCategoryName.trim();
     if (!label) {
-      setNotice("Enter a category name like Work.");
+      setNotice("Enter a category name like Transport.");
       return;
     }
     const key = slugifyCategoryKey(label);
@@ -235,6 +246,32 @@ export default function SpendScreen() {
       await store.reload();
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : "Could not remove this item.");
+    } finally {
+      setManageBusy(false);
+    }
+  }
+
+  async function renameCategory(group: LineCategory) {
+    const label = renameValue.trim();
+    if (!label) {
+      setNotice("Enter a category name.");
+      return;
+    }
+    const known = store.categories.length > 0 ? store.categories : groups;
+    if (known.some((item) => item.id !== group.id && item.label.toLowerCase() === label.toLowerCase())) {
+      setNotice("That category already exists.");
+      return;
+    }
+    setManageBusy(true);
+    setNotice("");
+    try {
+      await store.saveCategory({ label, kind: group.kind, sort: group.sort }, group.id);
+      await store.reload();
+      setRenamingCategoryId(null);
+      setRenameValue("");
+      setNotice(`Renamed category to ${label}.`);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "Could not rename this category.");
     } finally {
       setManageBusy(false);
     }
@@ -303,7 +340,7 @@ export default function SpendScreen() {
                 value={newCategoryName}
                 onChangeText={setNewCategoryName}
                 editable={!manageBusy}
-                placeholder="e.g. Work"
+                placeholder="e.g. Transport"
                 placeholderTextColor={colors.muted}
                 style={styles.input}
                 autoFocus
@@ -346,16 +383,63 @@ export default function SpendScreen() {
               <View key={group.id} style={styles.group}>
                 <View style={styles.groupHeader}>
                   <Text style={styles.groupLabel}>{group.label}</Text>
-                  {!categoryHasLogged && !group.builtin && !group.id.startsWith("builtin-") ? (
-                    <Pressable
-                      disabled={manageBusy || saving}
-                      onPress={() => void removeCategory(group.id)}
-                      hitSlop={8}
-                    >
-                      <Text style={styles.groupRemove}>Remove</Text>
-                    </Pressable>
-                  ) : null}
+                  <View style={styles.groupTools}>
+                    {canRenameCategory(group) ? (
+                      <Pressable
+                        disabled={manageBusy || saving}
+                        onPress={() => {
+                          setAddingCategory(false);
+                          setRenamingCategoryId(group.id);
+                          setRenameValue(group.label);
+                          setNotice("");
+                        }}
+                        hitSlop={8}
+                      >
+                        <Text style={styles.groupRename}>Rename</Text>
+                      </Pressable>
+                    ) : null}
+                    {canRemoveCategory(group) && !categoryHasLogged ? (
+                      <Pressable
+                        disabled={manageBusy || saving}
+                        onPress={() => void removeCategory(group.id)}
+                        hitSlop={8}
+                      >
+                        <Text style={styles.groupRemove}>Remove</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </View>
+                {renamingCategoryId === group.id ? (
+                  <View style={styles.inlineAdd}>
+                    <TextInput
+                      value={renameValue}
+                      onChangeText={setRenameValue}
+                      editable={!manageBusy}
+                      placeholder="Category name"
+                      placeholderTextColor={colors.muted}
+                      style={styles.input}
+                      autoFocus
+                    />
+                    <View style={styles.actions}>
+                      <ActionButton
+                        label={manageBusy ? "Saving…" : "Save name"}
+                        icon="checkmark-outline"
+                        variant="primary"
+                        disabled={manageBusy || saving}
+                        onPress={() => void renameCategory(group)}
+                      />
+                      <ActionButton
+                        label="Cancel"
+                        variant="secondary"
+                        disabled={manageBusy}
+                        onPress={() => {
+                          setRenamingCategoryId(null);
+                          setRenameValue("");
+                        }}
+                      />
+                    </View>
+                  </View>
+                ) : null}
                 <View style={styles.chips}>
                   {lines.map((line) => {
                     const on = lineId === line.id;
@@ -677,6 +761,8 @@ const styles = StyleSheet.create({
   },
   group: { gap: 6, marginTop: 2 },
   groupHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  groupTools: { flexDirection: "row", alignItems: "center", gap: 12 },
+  groupRename: { color: colors.emerald, fontSize: 11, fontFamily: fonts.uiSemi },
   groupLabel: {
     color: colors.emerald,
     fontSize: 11,

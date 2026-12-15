@@ -357,7 +357,8 @@ export type YearSnapshot = {
 /** @deprecated Prefer store.categories / categoriesOrBuiltin — kept for older call sites. */
 export const LINE_GROUPS: { id: LineGroup; label: string }[] = [
   { id: "income", label: "Income" },
-  { id: "miscellaneous", label: "Misc expenses" },
+  { id: "housing", label: "Housing" },
+  { id: "groceries", label: "Groceries" },
 ];
 
 export const CADENCE_LABEL: Record<Cadence, string> = {

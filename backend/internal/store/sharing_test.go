@@ -64,11 +64,11 @@ func TestStoreSharingEndToEndSQLServer(t *testing.T) {
 	// Seed pre-existing personal data for owner and wife.
 	amtOwner, _ := money.Parse("15000.00")
 	amtWife, _ := money.Parse("8000.00")
-	ownerLine, err := st.CreateLine(ctx, owner.ID, LineInput{Group: "miscellaneous", Name: "Owner Groceries", Amount: amtOwner, Sort: 1})
+	ownerLine, err := st.CreateLine(ctx, owner.ID, LineInput{Group: "housing", Name: "Owner Groceries", Amount: amtOwner, Sort: 1})
 	if err != nil {
 		t.Fatalf("owner CreateLine: %v", err)
 	}
-	if _, err := st.CreateLine(ctx, wife.ID, LineInput{Group: "miscellaneous", Name: "Wife Own Line", Amount: amtWife, Sort: 1}); err != nil {
+	if _, err := st.CreateLine(ctx, wife.ID, LineInput{Group: "housing", Name: "Wife Own Line", Amount: amtWife, Sort: 1}); err != nil {
 		t.Fatalf("wife CreateLine: %v", err)
 	}
 
@@ -165,7 +165,7 @@ func TestStoreSharingEndToEndSQLServer(t *testing.T) {
 		t.Fatalf("member Books = %+v, err=%v", book.Lines, err)
 	}
 	lineAmt, _ := money.Parse("15000.00")
-	line, err := st.CreateLine(ctx, wifeInfo.OwnerID, LineInput{Group: "miscellaneous", Name: "Groceries", Amount: lineAmt})
+	line, err := st.CreateLine(ctx, wifeInfo.OwnerID, LineInput{Group: "housing", Name: "Groceries", Amount: lineAmt})
 	if err != nil {
 		t.Fatalf("member CreateLine: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestStoreSharingEndToEndSQLServer(t *testing.T) {
 		t.Fatalf("member CreateSpend: %v", err)
 	}
 	exp, err := st.Export(ctx, wifeInfo.OwnerID)
-	if err != nil || len(exp.Lines) != 3 || len(exp.Spends) != 1 {
+	if err != nil || len(exp.Lines) != 5 || len(exp.Spends) != 1 {
 		t.Fatalf("member Export unexpected: lines=%d spends=%d err=%v", len(exp.Lines), len(exp.Spends), err)
 	}
 
@@ -186,7 +186,7 @@ func TestStoreSharingEndToEndSQLServer(t *testing.T) {
 		t.Fatalf("DeleteUser delMember: %v", err)
 	}
 	ownerBookAfterDel, err := st.Books(ctx, owner.ID)
-	if err != nil || len(ownerBookAfterDel.Lines) != 3 || len(ownerBookAfterDel.Spends) != 1 {
+	if err != nil || len(ownerBookAfterDel.Lines) != 5 || len(ownerBookAfterDel.Spends) != 1 {
 		t.Fatalf("owner book damaged by member DeleteUser: %+v err=%v", ownerBookAfterDel, err)
 	}
 

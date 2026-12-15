@@ -136,6 +136,11 @@ func TestStoreAuthEndToEndSQLServer(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("ensureDefaultCategories for legacy user: %v", err)
 	}
+	if _, err := st.CreateCategory(ctx, legacyID, LineCategoryInput{
+		Key: "miscellaneous", Label: "Misc expenses", Kind: "expense", Sort: 1,
+	}); err != nil {
+		t.Fatalf("CreateCategory miscellaneous: %v", err)
+	}
 	lineAmt, _ := money.Parse("5000.00")
 	if _, err := st.CreateLine(ctx, legacyID, LineInput{
 		Group: "miscellaneous", Name: "Legacy Line", Amount: lineAmt, Sort: 1,

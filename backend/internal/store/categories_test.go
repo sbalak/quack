@@ -39,26 +39,43 @@ func TestEnsureDefaultCategoriesAndCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Books: %v", err)
 	}
-	if len(book.Categories) != 2 {
-		t.Fatalf("expected 2 default categories, got %d (%+v)", len(book.Categories), book.Categories)
+	if len(book.Categories) != 3 {
+		t.Fatalf("expected 3 starter categories, got %d (%+v)", len(book.Categories), book.Categories)
 	}
-	keys := map[string]string{}
+	byKey := map[string]LineCategory{}
 	for _, cat := range book.Categories {
-		keys[cat.Key] = cat.Label
-		if !cat.Builtin {
-			t.Fatalf("default category %q should be builtin", cat.Key)
-		}
+		byKey[cat.Key] = cat
 	}
-	if keys["income"] != "Income" || keys["miscellaneous"] != "Misc expenses" {
-		t.Fatalf("unexpected defaults: %+v", keys)
+	income, ok := byKey["income"]
+	if !ok || income.Label != "Income" || !income.Builtin || income.Kind != "income" {
+		t.Fatalf("income category = %+v", income)
 	}
-	for _, bad := range []string{"housing", "family"} {
-		if _, ok := keys[bad]; ok {
-			t.Fatalf("new users must not get %q category", bad)
-		}
+	housing, ok := byKey["housing"]
+	if !ok || housing.Label != "Housing" || housing.Builtin || housing.Kind != "expense" {
+		t.Fatalf("housing sample = %+v", housing)
 	}
-	if len(book.Lines) != 1 || book.Lines[0].Name != "Salary" || book.Lines[0].Group != "income" {
-		t.Fatalf("expected single Salary starter line, got %+v", book.Lines)
+	groceries, ok := byKey["groceries"]
+	if !ok || groceries.Label != "Groceries" || groceries.Builtin || groceries.Kind != "expense" {
+		t.Fatalf("groceries sample = %+v", groceries)
+	}
+	if _, ok := byKey["miscellaneous"]; ok {
+		t.Fatalf("new users must not get a locked Misc expenses category")
+	}
+	lines := map[string]Line{}
+	for _, line := range book.Lines {
+		lines[line.Name] = line
+	}
+	if len(lines) != 3 {
+		t.Fatalf("expected Salary, Rent, and Groceries, got %+v", book.Lines)
+	}
+	if lines["Salary"].Group != "income" || lines["Salary"].Amount.String() != "100000.00" {
+		t.Fatalf("salary starter = %+v", lines["Salary"])
+	}
+	if lines["Rent"].Group != "housing" || lines["Rent"].Amount.String() != "25000.00" {
+		t.Fatalf("rent starter = %+v", lines["Rent"])
+	}
+	if lines["Groceries"].Group != "groceries" || lines["Groceries"].Amount.String() != "8000.00" {
+		t.Fatalf("groceries starter = %+v", lines["Groceries"])
 	}
 
 	created, err := st.CreateCategory(ctx, user.ID, LineCategoryInput{
@@ -94,5 +111,94 @@ func TestEnsureDefaultCategoriesAndCreate(t *testing.T) {
 	var se *Error
 	if !errors.As(err, &se) || se.Status != 409 {
 		t.Fatalf("expected 409 deleting builtin, got %v", err)
+	}
+
+	if err := st.DeleteCategory(ctx, user.ID, housing.ID); err != nil {
+		t.Fatalf("sample expense category should be removable: %v", err)
+	}
+}
+
+func TestBackfillSampleExpensesOnUntouchedBook(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	st := New(pool)
+
+	email := "category-backfill-e2e@quack.local"
+	_, _ = pool.Exec(ctx, `DELETE FROM users WHERE email = ?`, email)
+	var userID string
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email) OUTPUT LOWER(CONVERT(varchar(36), INSERTED.id)) VALUES (?)`, email).Scan(&userID); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	defer func() { _ = st.DeleteUser(ctx, userID) }()
+
+	if err := st.tx(ctx, func(tx sqlTx) error {
+		if err := ensureDefaultCategories(ctx, tx, userID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			IF NOT EXISTS (SELECT 1 FROM line_categories WHERE user_id = ? AND [key] = 'miscellaneous')
+				INSERT INTO line_categories (user_id, [key], label, kind, sort, builtin)
+				VALUES (?, 'miscellaneous', 'Misc expenses', 'expense', 1, 1);`, userID, userID)
+		return err
+	}); err != nil {
+		t.Fatalf("ensure old starter categories: %v", err)
+	}
+	zero, err := money.Parse("0")
+	if err != nil {
+		t.Fatalf("money.Parse: %v", err)
+	}
+	if _, err := st.CreateLine(ctx, userID, LineInput{Group: "income", Name: "Salary", Amount: zero, Sort: 1}); err != nil {
+		t.Fatalf("CreateLine salary: %v", err)
+	}
+
+	book, err := st.Books(ctx, userID)
+	if err != nil {
+		t.Fatalf("Books: %v", err)
+	}
+	lines := map[string]Line{}
+	for _, line := range book.Lines {
+		lines[line.Name] = line
+	}
+	if lines["Salary"].Amount.String() != "100000.00" || lines["Rent"].Group != "housing" || lines["Groceries"].Group != "groceries" {
+		t.Fatalf("untouched book was not filled with samples: %+v", book.Lines)
+	}
+	if len(book.Lines) != 3 {
+		t.Fatalf("expected 3 lines after backfill, got %d", len(book.Lines))
+	}
+	for _, cat := range book.Categories {
+		if cat.Key == "miscellaneous" {
+			t.Fatalf("empty Misc expenses should be dropped once samples exist")
+		}
+	}
+
+	again, err := st.Books(ctx, userID)
+	if err != nil {
+		t.Fatalf("Books again: %v", err)
+	}
+	if len(again.Lines) != 3 {
+		t.Fatalf("backfill ran twice, lines=%d", len(again.Lines))
+	}
+
+	var housingID, groceriesID string
+	for _, cat := range again.Categories {
+		if cat.Key == "housing" {
+			housingID = cat.ID
+		}
+		if cat.Key == "groceries" {
+			groceriesID = cat.ID
+		}
+	}
+	if err := st.DeleteCategory(ctx, userID, housingID); err != nil {
+		t.Fatalf("delete housing: %v", err)
+	}
+	if err := st.DeleteCategory(ctx, userID, groceriesID); err != nil {
+		t.Fatalf("delete groceries: %v", err)
+	}
+	afterDelete, err := st.Books(ctx, userID)
+	if err != nil {
+		t.Fatalf("Books after delete: %v", err)
+	}
+	if len(afterDelete.Lines) != 1 || afterDelete.Lines[0].Name != "Salary" {
+		t.Fatalf("deleted samples came back: %+v", afterDelete.Lines)
 	}
 }

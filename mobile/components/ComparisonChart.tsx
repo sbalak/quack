@@ -135,7 +135,7 @@ export function ComparisonChart({
   const [horizon, setHorizon] = useState<ComparisonHorizon>(() => defaultComparisonHorizon(store, resolvedEnd));
   const [scope, setScope] = useState<ComparisonScope>("overall");
   const categoryOpts = useMemo(() => categoryFilterOptions(store.categories), [store.categories]);
-  const [category, setCategory] = useState<CategoryFilter>("miscellaneous");
+  const [category, setCategory] = useState<CategoryFilter>("income");
   const [itemId, setItemId] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
 
@@ -151,7 +151,7 @@ export function ComparisonChart({
 
   useEffect(() => {
     if (!categoryOpts.some((opt) => opt.id === category)) {
-      setCategory(categoryOpts.find((opt) => opt.id !== "untagged")?.id ?? "miscellaneous");
+      setCategory(categoryOpts.find((opt) => opt.id !== "untagged")?.id ?? "income");
     }
   }, [category, categoryOpts]);
 
