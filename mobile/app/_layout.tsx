@@ -17,6 +17,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { CurrencyProvider } from "../components/CurrencyProvider";
 import { SignInScreen } from "../components/SignInScreen";
 import { colors, fonts } from "../components/theme";
 import { logout, setApiToken, setUnauthorizedHandler } from "../lib/api";
@@ -179,29 +180,25 @@ export default function RootLayout() {
   }
 
   setApiToken(session?.token ?? null);
-  if (!session) {
-    return (
-      <>
-        <StatusBar style="dark" />
-        <SignInScreen
-          initialEmail={prefillEmail}
-          initialNotice={authNotice}
-          onAuthenticated={(next) => {
-            const nextSession: StoredSession = next.book
-              ? { email: next.email, token: next.token, book: next.book }
-              : { email: next.email, token: next.token };
-            sessionRef.current = nextSession;
-            setApiToken(nextSession.token);
-            setAuthNotice("");
-            setPrefillEmail("");
-            void saveSession(nextSession).finally(() => setSession(nextSession));
-          }}
-        />
-      </>
-    );
-  }
-
-  return (
+  const shell = !session ? (
+    <>
+      <StatusBar style="dark" />
+      <SignInScreen
+        initialEmail={prefillEmail}
+        initialNotice={authNotice}
+        onAuthenticated={(next) => {
+          const nextSession: StoredSession = next.book
+            ? { email: next.email, token: next.token, book: next.book }
+            : { email: next.email, token: next.token };
+          sessionRef.current = nextSession;
+          setApiToken(nextSession.token);
+          setAuthNotice("");
+          setPrefillEmail("");
+          void saveSession(nextSession).finally(() => setSession(nextSession));
+        }}
+      />
+    </>
+  ) : (
     <SessionProvider
       value={{
         email: session.email,
@@ -214,6 +211,8 @@ export default function RootLayout() {
       <AppTree key={`${session.email}:${session.token}`} />
     </SessionProvider>
   );
+
+  return <CurrencyProvider email={session?.email ?? ""}>{shell}</CurrencyProvider>;
 }
 
 const styles = StyleSheet.create({

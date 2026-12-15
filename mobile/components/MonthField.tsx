@@ -149,24 +149,24 @@ export function MonthField({
 
 const webInputStyle: Record<string, string | number> = {
   width: "100%",
-  border: `1px solid ${colors.line}`,
+  border: `1px solid ${colors.fieldBorder}`,
   borderRadius: 14,
   padding: "11px 12px",
   fontSize: 16,
   color: colors.ink,
-  backgroundColor: colors.mist,
-  fontFamily: "inherit",
+  backgroundColor: colors.field,
+  fontFamily: fonts.ui,
   boxSizing: "border-box",
 };
 
 const styles = StyleSheet.create({
   trigger: {
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 11,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingBottom: 28,
   },
-  title: { fontSize: 22, color: colors.ink, fontFamily: fonts.display },
+  title: { fontSize: 18, lineHeight: 24, color: colors.ink, fontFamily: fonts.uiSemi },
   wheels: { flexDirection: "row", justifyContent: "center", gap: 10, height: 220 },
   wheel: { maxHeight: 220 },
   wheelItem: {
@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   wheelItemOn: { backgroundColor: colors.emeraldDeep },
-  wheelText: { color: colors.ink, fontSize: 15, fontFamily: fonts.uiMedium },
+  wheelText: { color: colors.ink, fontSize: 16, fontFamily: fonts.ui },
   wheelTextOn: { color: colors.ivory },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" },
   secondary: {

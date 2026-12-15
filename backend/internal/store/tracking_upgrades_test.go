@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -99,9 +100,15 @@ func TestSpendAppAndRailValidation(t *testing.T) {
 	if ok.AppTag != "Swiggy" || ok.PaidVia != "gpay" {
 		t.Fatalf("unexpected tags %#v", ok)
 	}
+	custom, err := validateSpendFields(SpendInput{
+		SpentOn: "2026-12-01", Amount: mustMoney(t, "199"), PaidVia: "  PhonePe  ",
+	})
+	if err != nil || custom.PaidVia != "PhonePe" {
+		t.Fatalf("custom paid via = %#v err=%v", custom.PaidVia, err)
+	}
 	if _, err := validateSpendFields(SpendInput{
-		SpentOn: "2026-12-01", Amount: mustMoney(t, "199"), PaidVia: "cheque",
+		SpentOn: "2026-12-01", Amount: mustMoney(t, "199"), PaidVia: strings.Repeat("a", 41),
 	}); err == nil {
-		t.Fatal("expected invalid paid via")
+		t.Fatal("expected paid via length error")
 	}
 }

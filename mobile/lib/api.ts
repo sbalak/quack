@@ -29,7 +29,6 @@ import type {
   MonthActual,
   MonthOverride,
   MonthPaid,
-  PaidVia,
   Position,
   PositionInput,
   PositionKind,
@@ -167,7 +166,6 @@ const SUBSCRIPTION_CADENCES = ["monthly", "quarterly", "half_yearly", "yearly", 
 const DIRECTIONS = ["in", "out"] as const;
 const BUILTIN_LINE_GROUPS = ["income", "miscellaneous"] as const;
 const PAY_MODES = ["minimum", "statement", "full"] as const;
-const PAID_VIA = ["", "gpay", "paytm", "card", "upi_other", "cash"] as const;
 const CARD_EVENT_TYPES = ["payment"] as const;
 const LOAN_TYPES = ["home", "car", "personal", "education", "gold", "other"] as const;
 const RATE_TYPES = ["floating", "fixed"] as const;
@@ -402,7 +400,7 @@ function normalizeSubscription(row: JsonRecord): Subscription {
     active: flag(pick(row, "active"), true),
     autoPay: flag(pick(row, "autoPay", "auto_pay"), false),
     appTag: text(pick(row, "appTag", "app_tag")),
-    paidVia: oneOf<PaidVia>(pick(row, "paidVia", "paid_via"), PAID_VIA, ""),
+    paidVia: text(pick(row, "paidVia", "paid_via")).trim(),
     ...stamps(row),
   };
 }
@@ -448,7 +446,7 @@ function normalizeSpend(row: JsonRecord): Spend {
     amount: money(pick(row, "amount")),
     note: text(pick(row, "note")),
     appTag: text(pick(row, "appTag", "app_tag")),
-    paidVia: oneOf<PaidVia>(pick(row, "paidVia", "paid_via"), PAID_VIA, ""),
+    paidVia: text(pick(row, "paidVia", "paid_via")).trim(),
     ...stamps(row),
   };
 }

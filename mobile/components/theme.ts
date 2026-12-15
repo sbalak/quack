@@ -40,6 +40,10 @@ export const colors = {
   borderBad: "#E8A0B0",
   borderWarn: "#EDD4A0",
   borderNeutral: "#D9CDB8",
+  /** White field fill so inputs read apart from ivory cards and the yellow page */
+  field: "#FFFFFF",
+  /** Warm border dark enough to outline a field on white, ivory, or yellow */
+  fieldBorder: "#8C7468",
   borderGold: "#FFD400",
   /** Soft blush ink on dark hero surfaces */
   onDeepMuted: "#F5D4E0",

@@ -11,6 +11,7 @@ import {
   type ComparisonPoint,
   type ComparisonScope,
 } from "../lib/comparison";
+import { getCurrency } from "../lib/currency";
 import { formatInr } from "../lib/money";
 import { currentMonth, formatMonth, formatMonthNarrow, formatMonthShort } from "../lib/months";
 import { useStore } from "../lib/store";
@@ -42,13 +43,15 @@ function paidCountOf(point: ComparisonPoint): number {
 }
 
 function formatCompactAxis(value: number): string {
+  const { code, symbol } = getCurrency();
   const abs = Math.abs(value);
   const sign = value < 0 ? "−" : "";
-  if (abs === 0) return "₹0";
-  if (abs >= 10000000) return `${sign}₹${(abs / 10000000).toFixed(1).replace(/\.0$/, "")}Cr`;
-  if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(1).replace(/\.0$/, "")}L`;
-  if (abs >= 1000) return `${sign}₹${(abs / 1000).toFixed(abs >= 10000 ? 0 : 1).replace(/\.0$/, "")}k`;
-  return `${sign}₹${Math.round(abs)}`;
+  if (abs === 0) return `${symbol}0`;
+  if (code === "INR" && abs >= 10000000) return `${sign}${symbol}${(abs / 10000000).toFixed(1).replace(/\.0$/, "")}Cr`;
+  if (code === "INR" && abs >= 100000) return `${sign}${symbol}${(abs / 100000).toFixed(1).replace(/\.0$/, "")}L`;
+  if (code !== "INR" && abs >= 1000000) return `${sign}${symbol}${(abs / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (abs >= 1000) return `${sign}${symbol}${(abs / 1000).toFixed(abs >= 10000 ? 0 : 1).replace(/\.0$/, "")}k`;
+  return `${sign}${symbol}${Math.round(abs)}`;
 }
 
 function varianceSummary(
@@ -339,7 +342,7 @@ export function ComparisonChart({
                 <View style={styles.yAxis}>
                   <Text style={styles.axisTick}>{formatCompactAxis(maxMagnitude)}</Text>
                   <Text style={styles.axisTick}>{formatCompactAxis(maxMagnitude / 2)}</Text>
-                  <Text style={styles.axisTick}>₹0</Text>
+                  <Text style={styles.axisTick}>{formatCompactAxis(0)}</Text>
                 </View>
 
                 <View style={styles.plotWrap}>

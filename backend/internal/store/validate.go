@@ -74,7 +74,13 @@ func optionalMonth(value, label string) (string, error) {
 	return value, nil
 }
 
-var knownPaidVia = []string{"", "gpay", "paytm", "card", "upi_other", "cash"}
+func normalizePaidVia(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if utf8.RuneCountInString(value) > 40 {
+		return "", bad("Paid via is too long.")
+	}
+	return value, nil
+}
 
 func normalizeOptionalTag(value, label string, max int) (string, error) {
 	value = strings.TrimSpace(value)
@@ -619,8 +625,8 @@ func resolveSubscription(in SubscriptionInput, existing *Subscription, now time.
 		if in.PaidVia.Value == nil {
 			out.PaidVia = ""
 		} else {
-			via := strings.TrimSpace(*in.PaidVia.Value)
-			if err := oneOf(via, knownPaidVia, "Paid via"); err != nil {
+			via, err := normalizePaidVia(*in.PaidVia.Value)
+			if err != nil {
 				return resolvedSubscription{}, err
 			}
 			out.PaidVia = via
@@ -686,8 +692,8 @@ func validateSpendFields(in SpendInput) (SpendInput, error) {
 		return SpendInput{}, err
 	}
 	in.AppTag = appTag
-	via := strings.TrimSpace(in.PaidVia)
-	if err := oneOf(via, knownPaidVia, "Paid via"); err != nil {
+	via, err := normalizePaidVia(in.PaidVia)
+	if err != nil {
 		return SpendInput{}, err
 	}
 	in.PaidVia = via

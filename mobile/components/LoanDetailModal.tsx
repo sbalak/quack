@@ -29,6 +29,7 @@ import {
   type LoanChangePreview,
   type TotalsPeriod,
 } from "../lib/loans";
+import { getCurrency } from "../lib/currency";
 import { formatInr, formatSignedInr, parseMoney } from "../lib/money";
 import { currentMonth, formatMonth, formatMonthShort, isMonth } from "../lib/months";
 import type {
@@ -643,7 +644,7 @@ export function LoanDetailModal({
                         </View>
                         <View style={styles.fieldRow}>
                           <View style={styles.fieldHalf}>
-                            <Text style={styles.label}>EMI amount (₹)</Text>
+                            <Text style={styles.label}>EMI amount ({getCurrency().symbol})</Text>
                             <TextInput
                               value={emiAmount}
                               onChangeText={handleEmiAmountEdit}
@@ -652,7 +653,7 @@ export function LoanDetailModal({
                             />
                           </View>
                           <View style={styles.fieldHalf}>
-                            <Text style={styles.label}>Principal (₹)</Text>
+                            <Text style={styles.label}>Principal ({getCurrency().symbol})</Text>
                             <TextInput
                               value={emiPrincipal}
                               onChangeText={handleEmiPrincipalEdit}
@@ -732,7 +733,7 @@ export function LoanDetailModal({
                       value={prepayAmountText}
                       onChangeText={setPrepayAmountText}
                       keyboardType="decimal-pad"
-                      placeholder="Amount in ₹ (e.g. 200000)"
+                      placeholder={`Amount in ${getCurrency().symbol} (e.g. 200000)`}
                       placeholderTextColor={colors.muted}
                       style={styles.input}
                     />
@@ -866,7 +867,7 @@ export function LoanDetailModal({
                       value={newEmiText}
                       onChangeText={setNewEmiText}
                       keyboardType="decimal-pad"
-                      placeholder="New monthly EMI (₹)"
+                      placeholder={`New monthly EMI (${getCurrency().symbol})`}
                       placeholderTextColor={colors.muted}
                       style={styles.input}
                     />
@@ -1247,13 +1248,13 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 12, fontFamily: fonts.uiMedium },
   input: {
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 12,
     paddingHorizontal: 11,
     paddingVertical: 10,
     fontSize: 15,
     color: colors.ink,
-    backgroundColor: colors.card,
+    backgroundColor: colors.field,
     fontFamily: fonts.ui,
     minWidth: 0,
   },

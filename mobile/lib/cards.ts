@@ -1,3 +1,4 @@
+import { formatInr } from "./money";
 import { toMonth } from "./months";
 import type { CreditCard } from "./types";
 import { PAY_MODE_LABEL } from "./types";
@@ -36,7 +37,7 @@ export function cardPaymentSummary(card: CreditCard): string {
   const amount = cardPaymentAmount(card);
   const mode = PAY_MODE_LABEL[card.payMode];
   const auto = cardAutoPayLabel(card);
-  return [mode, amount > 0 ? `₹${Math.round(amount).toLocaleString("en-IN")}` : "", auto].filter(Boolean).join(" · ");
+  return [mode, amount > 0 ? formatInr(amount) : "", auto].filter(Boolean).join(" · ");
 }
 
 export function daysUntilCardDue(card: CreditCard, today = new Date()): number {

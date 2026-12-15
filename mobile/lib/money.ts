@@ -1,3 +1,5 @@
+import { getCurrency } from "./currency";
+
 function groupIndian(digits: string) {
   if (digits.length <= 3) return digits;
   const head = digits.slice(0, -3);
@@ -12,14 +14,19 @@ function groupIndian(digits: string) {
   return `${pairs.join(",")},${tail}`;
 }
 
+function groupWestern(digits: string) {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
 export function formatInr(value: number) {
-  if (!Number.isFinite(value)) return "₹0";
+  const currency = getCurrency();
+  if (!Number.isFinite(value)) return `${currency.symbol}0`;
   const negative = value < 0;
   const rounded = Math.round(Math.abs(value) * 100) / 100;
   const [whole, fraction = ""] = rounded.toFixed(2).split(".");
   const trimmed = fraction.replace(/0+$/, "");
-  const body = groupIndian(whole);
-  return `${negative ? "−" : ""}₹${trimmed ? `${body}.${trimmed}` : body}`;
+  const body = currency.code === "INR" ? groupIndian(whole) : groupWestern(whole);
+  return `${negative ? "−" : ""}${currency.symbol}${trimmed ? `${body}.${trimmed}` : body}`;
 }
 
 export function formatSignedInr(value: number) {
@@ -28,7 +35,7 @@ export function formatSignedInr(value: number) {
 }
 
 export function parseMoney(input: string) {
-  const cleaned = input.replace(/[₹,\s]/g, "").replace(/−/g, "-");
+  const cleaned = input.replace(/[₹$£€,\s]/g, "").replace(/−/g, "-");
   if (cleaned === "" || cleaned === "-" || cleaned === ".") return 0;
   const value = Number(cleaned);
   return Number.isFinite(value) ? value : 0;

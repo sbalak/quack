@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { formatInr } from "../lib/money";
 import type { Subscription, SubscriptionPayment, SubscriptionPaymentInput } from "../lib/types";
-import { PAID_VIA_LABEL, SUBSCRIPTION_CADENCE_LABEL } from "../lib/types";
+import { paidViaLabel } from "../lib/paidVia";
+import { SUBSCRIPTION_CADENCE_LABEL } from "../lib/types";
 import { colors, fonts } from "./theme";
 import { ActionButton } from "./ui";
 
@@ -70,7 +71,7 @@ export function SubscriptionDetailModal({
                     SUBSCRIPTION_CADENCE_LABEL[subscription.cadence],
                     subscription.autoPay ? "Auto-pay" : "",
                     subscription.appTag,
-                    subscription.paidVia ? PAID_VIA_LABEL[subscription.paidVia as Exclude<typeof subscription.paidVia, "">] : "",
+                    subscription.paidVia ? paidViaLabel(subscription.paidVia) : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}

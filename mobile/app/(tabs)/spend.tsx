@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { DateField } from "../../components/DateField";
+import { PaidViaField } from "../../components/PaidViaField";
 import { ActionButton, AddButton, Card, EmptyState, Muted, Screen, Section, type ScreenHandle } from "../../components/ui";
 import { colors, fonts } from "../../components/theme";
 import {
@@ -19,9 +20,8 @@ import { formatInr, parseMoney } from "../../lib/money";
 import { currentMonth, formatMonth } from "../../lib/months";
 import { useStore } from "../../lib/store";
 import type { LineCategory, PaidVia } from "../../lib/types";
-import { PAID_VIA_LABEL, SPEND_APP_OPTIONS } from "../../lib/types";
-
-const PAID_VIA_OPTIONS = Object.keys(PAID_VIA_LABEL) as Exclude<PaidVia, "">[];
+import { paidViaLabel } from "../../lib/paidVia";
+import { SPEND_APP_OPTIONS } from "../../lib/types";
 
 function isDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -53,6 +53,7 @@ export default function SpendScreen() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [renamingCategoryId, setRenamingCategoryId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [confirmRemoveCategoryId, setConfirmRemoveCategoryId] = useState<string | null>(null);
   const [manageBusy, setManageBusy] = useState(false);
 
   const groups = useMemo(
@@ -386,31 +387,64 @@ export default function SpendScreen() {
                   <View style={styles.groupTools}>
                     {canRenameCategory(group) ? (
                       <Pressable
+                        accessibilityLabel={`Rename ${group.label}`}
                         disabled={manageBusy || saving}
                         onPress={() => {
                           setAddingCategory(false);
+                          setConfirmRemoveCategoryId(null);
                           setRenamingCategoryId(group.id);
                           setRenameValue(group.label);
                           setNotice("");
                         }}
                         hitSlop={8}
+                        style={styles.iconBtn}
                       >
-                        <Text style={styles.groupRename}>Rename</Text>
+                        <Ionicons name="pencil-outline" size={16} color={colors.emerald} />
                       </Pressable>
                     ) : null}
                     {canRemoveCategory(group) && !categoryHasLogged ? (
                       <Pressable
+                        accessibilityLabel={`Remove ${group.label}`}
                         disabled={manageBusy || saving}
-                        onPress={() => void removeCategory(group.id)}
+                        onPress={() => {
+                          setRenamingCategoryId(null);
+                          setConfirmRemoveCategoryId(group.id);
+                          setNotice("");
+                        }}
                         hitSlop={8}
+                        style={styles.iconBtn}
                       >
-                        <Text style={styles.groupRemove}>Remove</Text>
+                        <Ionicons name="trash-outline" size={16} color={colors.coral} />
                       </Pressable>
                     ) : null}
                   </View>
                 </View>
+                {confirmRemoveCategoryId === group.id ? (
+                  <View style={styles.inlineAdd}>
+                    <Muted>Remove {group.label} and the items under it? You can add a new category later.</Muted>
+                    <View style={styles.actions}>
+                      <ActionButton
+                        label={manageBusy ? "Removing…" : `Remove ${group.label}`}
+                        icon="trash-outline"
+                        variant="danger"
+                        disabled={manageBusy || saving}
+                        onPress={() => {
+                          setConfirmRemoveCategoryId(null);
+                          void removeCategory(group.id);
+                        }}
+                      />
+                      <ActionButton
+                        label="Cancel"
+                        variant="secondary"
+                        disabled={manageBusy}
+                        onPress={() => setConfirmRemoveCategoryId(null)}
+                      />
+                    </View>
+                  </View>
+                ) : null}
                 {renamingCategoryId === group.id ? (
                   <View style={styles.inlineAdd}>
+                    <Muted>Rename {group.label}. Type the new name, then save. Items under it stay put.</Muted>
                     <TextInput
                       value={renameValue}
                       onChangeText={setRenameValue}
@@ -422,7 +456,7 @@ export default function SpendScreen() {
                     />
                     <View style={styles.actions}>
                       <ActionButton
-                        label={manageBusy ? "Saving…" : "Save name"}
+                        label={manageBusy ? "Saving…" : `Rename ${group.label}`}
                         icon="checkmark-outline"
                         variant="primary"
                         disabled={manageBusy || saving}
@@ -564,28 +598,15 @@ export default function SpendScreen() {
               />
 
               <Text style={styles.label}>Paid via</Text>
-              <View style={styles.chips}>
-                <Pressable
-                  disabled={saving}
-                  onPress={() => setPaidVia("")}
-                  style={[styles.chip, paidVia === "" && styles.chipOn, saving && styles.disabled]}
-                >
-                  <Text style={[styles.chipText, paidVia === "" && styles.chipTextOn]}>None</Text>
-                </Pressable>
-                {PAID_VIA_OPTIONS.map((rail) => {
-                  const on = paidVia === rail;
-                  return (
-                    <Pressable
-                      key={rail}
-                      disabled={saving}
-                      onPress={() => setPaidVia(rail)}
-                      style={[styles.chip, on && styles.chipOn, saving && styles.disabled]}
-                    >
-                      <Text style={[styles.chipText, on && styles.chipTextOn]}>{PAID_VIA_LABEL[rail]}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <PaidViaField
+                value={paidVia}
+                onChange={setPaidVia}
+                disabled={saving}
+                used={[
+                  ...store.spends.map((spend) => spend.paidVia),
+                  ...(store.subscriptions ?? []).map((item) => item.paidVia),
+                ]}
+              />
             </View>
           ) : null}
 
@@ -648,7 +669,7 @@ export default function SpendScreen() {
                       style={[styles.filterChip, filterRail === rail && styles.filterChipOn]}
                     >
                       <Text style={[styles.filterChipText, filterRail === rail && styles.filterChipTextOn]}>
-                        {PAID_VIA_LABEL[rail]}
+                        {paidViaLabel(rail)}
                       </Text>
                     </Pressable>
                   ))}
@@ -674,7 +695,7 @@ export default function SpendScreen() {
               formatMonth(spend.spentOn.slice(0, 7)),
               line ? `${group || "Expense"} · ${line.name}` : "Untagged",
               spend.appTag,
-              spend.paidVia ? PAID_VIA_LABEL[spend.paidVia as Exclude<PaidVia, "">] : "",
+              spend.paidVia ? paidViaLabel(spend.paidVia) : "",
               spend.note,
             ]
               .filter(Boolean)
@@ -750,19 +771,28 @@ const styles = StyleSheet.create({
   input: {
     width: "100%",
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
     color: colors.ink,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     fontFamily: fonts.ui,
   },
   group: { gap: 6, marginTop: 2 },
   groupHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  groupTools: { flexDirection: "row", alignItems: "center", gap: 12 },
-  groupRename: { color: colors.emerald, fontSize: 11, fontFamily: fonts.uiSemi },
+  groupTools: { flexDirection: "row", alignItems: "center", gap: 4 },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.field,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+  },
   groupLabel: {
     color: colors.emerald,
     fontSize: 11,
@@ -771,7 +801,6 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     fontFamily: fonts.uiSemi,
   },
-  groupRemove: { color: colors.muted, fontSize: 11, fontFamily: fonts.uiMedium },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, width: "100%", alignItems: "center" },
   chipWrap: { position: "relative" },
   chip: {

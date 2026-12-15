@@ -12,7 +12,8 @@ export type RateType = "floating" | "fixed";
 export type LiabilityEventType = "emi_payment" | "prepayment" | "rate_change" | "emi_change" | "closure";
 export type LoanRecalcMode = "" | "keep_emi" | "keep_tenure";
 export type CardEventType = "payment";
-export type PaidVia = "" | "gpay" | "paytm" | "card" | "upi_other" | "cash";
+/** Free-text payment mode. Empty means unset. Legacy codes still appear on older rows. */
+export type PaidVia = string;
 export type SpendAppTag =
   | ""
   | "Zepto"
@@ -382,13 +383,7 @@ export const PAY_MODE_LABEL: Record<CardPayMode, string> = {
   full: "Full outstanding",
 };
 
-export const PAID_VIA_LABEL: Record<Exclude<PaidVia, "">, string> = {
-  gpay: "GPay",
-  paytm: "Paytm",
-  card: "Card",
-  upi_other: "UPI (other)",
-  cash: "Cash",
-};
+export const SUBSCRIPTION_APPS = ["Spotify", "Amazon", "Netflix"] as const;
 
 export const SPEND_APP_OPTIONS = [
   "Zepto",

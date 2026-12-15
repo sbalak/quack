@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { ComparisonChart } from "../../components/ComparisonChart";
+import { CurrencyPicker } from "../../components/CurrencyPicker";
+import { useCurrency } from "../../components/CurrencyProvider";
 import { ScenarioBoard } from "../../components/ScenarioBoard";
 import { SharingSection } from "../../components/SharingSection";
 import { UpcomingReminders } from "../../components/UpcomingReminders";
@@ -29,6 +31,7 @@ import { useStore } from "../../lib/store";
 export default function DashboardScreen() {
   const store = useStore();
   const session = useSession();
+  const currency = useCurrency();
   const [accountNote, setAccountNote] = useState("");
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [confirmResetBook, setConfirmResetBook] = useState(false);
@@ -279,6 +282,11 @@ export default function DashboardScreen() {
               ? `Viewing ${ownerEmail ? `${ownerEmail}’s` : "a"} shared book. You keep your own sign-in and can edit everything here.`
               : "Your books stay on this email. There is no public profile."}
           </Muted>
+          <CurrencyPicker
+            value={currency.code}
+            disabled={deletingAccount || resettingBook}
+            onChange={currency.setCurrency}
+          />
           <View style={styles.accountActions}>
             <ActionButton
               label="Export"

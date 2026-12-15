@@ -1,15 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { getCurrency } from "../lib/currency";
 import { todayIso } from "../lib/loans";
 import { parseMoney } from "../lib/money";
+import { useStore } from "../lib/store";
 import type { PaidVia, Subscription, SubscriptionCadence, SubscriptionInput } from "../lib/types";
-import { PAID_VIA_LABEL, SPEND_APP_OPTIONS, SUBSCRIPTION_CADENCE_LABEL } from "../lib/types";
+import { SUBSCRIPTION_APPS, SUBSCRIPTION_CADENCE_LABEL } from "../lib/types";
 import { DateField } from "./DateField";
+import { PaidViaField } from "./PaidViaField";
 import { colors, fonts } from "./theme";
 
 const CADENCES: SubscriptionCadence[] = ["monthly", "quarterly", "half_yearly", "yearly", "custom"];
-const PAID_VIA_OPTIONS = Object.keys(PAID_VIA_LABEL) as Exclude<PaidVia, "">[];
 
 function isDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -31,6 +33,7 @@ export function SubscriptionFormModal({
   onSave: (input: SubscriptionInput, id?: string) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
 }) {
+  const store = useStore();
   const isNew = subscription === null;
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -142,10 +145,24 @@ export function SubscriptionFormModal({
 
             <View style={styles.field}>
               <Text style={styles.label}>Name</Text>
+              <Text style={styles.hint}>
+                Spotify, Amazon, and Netflix are suggestions. A name you type is only on your book.
+              </Text>
+              <View style={styles.choices}>
+                {SUBSCRIPTION_APPS.map((app) => (
+                  <Pressable
+                    key={app}
+                    onPress={() => setName(app)}
+                    style={[styles.choice, name.trim() === app && styles.choiceOn]}
+                  >
+                    <Text style={[styles.choiceText, name.trim() === app && styles.choiceTextOn]}>{app}</Text>
+                  </Pressable>
+                ))}
+              </View>
               <TextInput
                 value={name}
                 onChangeText={setName}
-                placeholder="e.g. Netflix"
+                placeholder="Or your own subscription"
                 placeholderTextColor={colors.muted}
                 style={styles.input}
               />
@@ -153,7 +170,7 @@ export function SubscriptionFormModal({
 
             <View style={styles.fieldRow}>
               <View style={styles.fieldHalf}>
-                <Text style={styles.label}>Amount (₹)</Text>
+                <Text style={styles.label}>Amount ({getCurrency().symbol})</Text>
                 <TextInput
                   value={amount}
                   onChangeText={setAmount}
@@ -242,53 +259,15 @@ export function SubscriptionFormModal({
             {showMore ? (
               <View style={styles.moreBox}>
                 <View style={styles.field}>
-                  <Text style={styles.label}>App</Text>
-                  <View style={styles.choices}>
-                    <Pressable
-                      onPress={() => setAppTag("")}
-                      style={[styles.choice, appTag === "" && styles.choiceOn]}
-                    >
-                      <Text style={[styles.choiceText, appTag === "" && styles.choiceTextOn]}>None</Text>
-                    </Pressable>
-                    {SPEND_APP_OPTIONS.map((app) => (
-                      <Pressable
-                        key={app}
-                        onPress={() => setAppTag(app)}
-                        style={[styles.choice, appTag === app && styles.choiceOn]}
-                      >
-                        <Text style={[styles.choiceText, appTag === app && styles.choiceTextOn]}>{app}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <TextInput
-                    value={appTag}
-                    onChangeText={setAppTag}
-                    placeholder="Or type a custom app"
-                    placeholderTextColor={colors.muted}
-                    style={styles.input}
-                  />
-                </View>
-                <View style={styles.field}>
                   <Text style={styles.label}>Paid via</Text>
-                  <View style={styles.choices}>
-                    <Pressable
-                      onPress={() => setPaidVia("")}
-                      style={[styles.choice, paidVia === "" && styles.choiceOn]}
-                    >
-                      <Text style={[styles.choiceText, paidVia === "" && styles.choiceTextOn]}>None</Text>
-                    </Pressable>
-                    {PAID_VIA_OPTIONS.map((rail) => (
-                      <Pressable
-                        key={rail}
-                        onPress={() => setPaidVia(rail)}
-                        style={[styles.choice, paidVia === rail && styles.choiceOn]}
-                      >
-                        <Text style={[styles.choiceText, paidVia === rail && styles.choiceTextOn]}>
-                          {PAID_VIA_LABEL[rail]}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                  <PaidViaField
+                    value={paidVia}
+                    onChange={setPaidVia}
+                    used={[
+                      ...store.spends.map((spend) => spend.paidVia),
+                      ...(store.subscriptions ?? []).map((item) => item.paidVia),
+                    ]}
+                  />
                 </View>
               </View>
             ) : null}
@@ -370,15 +349,16 @@ const styles = StyleSheet.create({
   fieldRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, width: "100%", minWidth: 0 },
   fieldHalf: { flex: 1, minWidth: 145, gap: 5 },
   label: { color: colors.muted, fontSize: 13, lineHeight: 18, fontFamily: fonts.uiMedium },
+  hint: { color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.ui },
   input: {
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 11,
     fontSize: 16,
     color: colors.ink,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     fontFamily: fonts.ui,
     minWidth: 0,
   },

@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View
 import { MonthField } from "./MonthField";
 import { colors, fonts } from "./theme";
 import { estimatePriorHistory, formatOrdinal, formatTenure, monthlyInterest, simulateLoan } from "../lib/loans";
+import { getCurrency } from "../lib/currency";
 import { formatInr, parseMoney } from "../lib/money";
 import { currentMonth, formatMonth, isMonth, shiftMonth } from "../lib/months";
 import type { Liability, LiabilityInput, LoanType, RateType } from "../lib/types";
@@ -27,7 +28,7 @@ function parseOptionalPositiveInt(raw: string): number | null {
 }
 
 function parseOptionalMoney(raw: string): number | null {
-  const cleaned = raw.replace(/[₹,\s]/g, "");
+  const cleaned = raw.replace(/[₹$£€,\s]/g, "");
   if (cleaned === "") return null;
   const parsed = Number(cleaned);
   return Number.isFinite(parsed) ? parsed : null;
@@ -270,7 +271,7 @@ export function LoanFormModal({
 
             <View style={styles.fieldRow}>
               <View style={styles.fieldHalf}>
-                <Text style={styles.label}>Remaining balance (₹)</Text>
+                <Text style={styles.label}>Remaining balance ({getCurrency().symbol})</Text>
                 <TextInput
                   value={balance}
                   onChangeText={setBalance}
@@ -281,7 +282,7 @@ export function LoanFormModal({
                 />
               </View>
               <View style={styles.fieldHalf}>
-                <Text style={styles.label}>Monthly EMI (₹)</Text>
+                <Text style={styles.label}>Monthly EMI ({getCurrency().symbol})</Text>
                 <TextInput
                   value={emi}
                   onChangeText={setEmi}
@@ -427,7 +428,7 @@ export function LoanFormModal({
 
                 <View style={styles.fieldRow}>
                   <View style={styles.fieldHalf}>
-                    <Text style={styles.label}>Original loan amount (₹)</Text>
+                    <Text style={styles.label}>Original loan amount ({getCurrency().symbol})</Text>
                     <TextInput
                       value={originalPrincipal}
                       onChangeText={setOriginalPrincipal}
@@ -489,7 +490,7 @@ export function LoanFormModal({
                         />
                       </View>
                       <View style={styles.fieldHalf}>
-                        <Text style={styles.label}>Prior principal (₹)</Text>
+                        <Text style={styles.label}>Prior principal ({getCurrency().symbol})</Text>
                         <TextInput
                           value={priorPrincipalPaid}
                           onChangeText={setPriorPrincipalPaid}
@@ -502,7 +503,7 @@ export function LoanFormModal({
                     </View>
                     <View style={styles.fieldRow}>
                       <View style={styles.fieldHalf}>
-                        <Text style={styles.label}>Prior interest (₹)</Text>
+                        <Text style={styles.label}>Prior interest ({getCurrency().symbol})</Text>
                         <TextInput
                           value={priorInterestPaid}
                           onChangeText={setPriorInterestPaid}
@@ -601,13 +602,13 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 13, lineHeight: 18, fontFamily: fonts.uiMedium },
   input: {
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 11,
     fontSize: 16,
     color: colors.ink,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     fontFamily: fonts.ui,
     minWidth: 0,
   },

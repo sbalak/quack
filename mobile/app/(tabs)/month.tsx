@@ -466,18 +466,21 @@ export default function MonthScreen() {
             <View key={group.key} style={styles.categoryBlock}>
               {renaming ? (
                 <View style={styles.categoryRename}>
+                  <Muted>
+                    Rename {group.label}. Type the new name, then save. Lines under it stay put.
+                  </Muted>
                   <TextInput
                     value={renameValue}
                     onChangeText={setRenameValue}
                     editable={!categoryBusy}
-                    placeholder="Category name"
+                    placeholder="New category name"
                     placeholderTextColor={colors.muted}
                     style={styles.categoryInput}
                     autoFocus
                   />
                   <View style={styles.categoryActions}>
                     <ActionButton
-                      label={categoryBusy ? "Saving…" : "Save name"}
+                      label={categoryBusy ? "Saving…" : `Rename ${group.label}`}
                       icon="checkmark-outline"
                       variant="primary"
                       disabled={categoryBusy}
@@ -500,12 +503,19 @@ export default function MonthScreen() {
                   <Text style={styles.categoryName}>{group.label}</Text>
                   <View style={styles.categoryTools}>
                     {canRenameCategory(group) ? (
-                      <Pressable disabled={categoryBusy} onPress={() => beginRename(group)} hitSlop={8}>
-                        <Text style={styles.categoryTool}>Rename</Text>
+                      <Pressable
+                        accessibilityLabel={`Rename ${group.label}`}
+                        disabled={categoryBusy}
+                        onPress={() => beginRename(group)}
+                        hitSlop={8}
+                        style={styles.iconBtn}
+                      >
+                        <Ionicons name="pencil-outline" size={16} color={colors.emerald} />
                       </Pressable>
                     ) : null}
                     {canRemoveCategory(group) ? (
                       <Pressable
+                        accessibilityLabel={`Remove ${group.label}`}
                         disabled={categoryBusy}
                         onPress={() => {
                           setRenamingCategoryId(null);
@@ -513,8 +523,9 @@ export default function MonthScreen() {
                           setConfirmRemoveCategoryId(group.id);
                         }}
                         hitSlop={8}
+                        style={styles.iconBtn}
                       >
-                        <Text style={styles.categoryToolMuted}>Remove</Text>
+                        <Ionicons name="trash-outline" size={16} color={colors.coral} />
                       </Pressable>
                     ) : null}
                   </View>
@@ -522,10 +533,12 @@ export default function MonthScreen() {
               )}
               {confirmRemoveCategoryId === group.id ? (
                 <View style={styles.categoryRename}>
-                  <Muted>Remove {group.label} and the lines under it? You can add a new category later.</Muted>
+                  <Muted>
+                    Remove {group.label} and the lines under it? You can add a new category later.
+                  </Muted>
                   <View style={styles.categoryActions}>
                     <ActionButton
-                      label={categoryBusy ? "Removing…" : "Remove category"}
+                      label={categoryBusy ? "Removing…" : `Remove ${group.label}`}
                       icon="trash-outline"
                       variant="danger"
                       disabled={categoryBusy}
@@ -1161,13 +1174,13 @@ const styles = StyleSheet.create({
   categoryInput: {
     width: "100%",
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
     color: colors.ink,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     fontFamily: fonts.ui,
   },
   categoryActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
@@ -1183,9 +1196,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   categoryName: { color: colors.ink, fontSize: 16, lineHeight: 22, fontFamily: fonts.uiSemi, flex: 1 },
-  categoryTools: { flexDirection: "row", alignItems: "center", gap: 12 },
-  categoryTool: { color: colors.emerald, fontSize: 12, lineHeight: 16, fontFamily: fonts.uiSemi },
-  categoryToolMuted: { color: colors.muted, fontSize: 12, lineHeight: 16, fontFamily: fonts.uiMedium },
+  categoryTools: { flexDirection: "row", alignItems: "center", gap: 4 },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.field,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+  },
   categoryRename: { width: "100%", minWidth: 0, gap: 8 },
   notice: { color: colors.coral, fontSize: 13, lineHeight: 18, fontFamily: fonts.uiMedium },
   successNotice: { color: colors.green, fontSize: 13, lineHeight: 18, fontFamily: fonts.uiMedium },

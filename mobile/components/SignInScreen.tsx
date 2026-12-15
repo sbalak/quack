@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -13,7 +13,10 @@ import {
   View,
 } from "react-native";
 import { ApiError, login, register } from "../lib/api";
+import { readUserCurrency, saveCurrency } from "../lib/currency";
 import type { BookAccess } from "../lib/types";
+import { CurrencyPicker } from "./CurrencyPicker";
+import { useCurrency } from "./CurrencyProvider";
 import { colors, fonts } from "./theme";
 import type { IoniconName } from "./ui";
 
@@ -73,9 +76,19 @@ export function SignInScreen({
   const [passwordSetupMessage, setPasswordSetupMessage] = useState("");
   const [infoNotice, setInfoNotice] = useState(initialNotice);
   const [socialNotice, setSocialNotice] = useState("");
+  const { code: currencyCode, setCurrency } = useCurrency();
+  const currencyTouched = useRef(false);
 
   const passwordRef = useRef<TextInput>(null);
   const confirmRef = useRef<TextInput>(null);
+
+  useEffect(() => {
+    const clean = normalizeEmail(initialEmail);
+    if (!clean) return;
+    void readUserCurrency(clean).then((saved) => {
+      if (saved && !currencyTouched.current) setCurrency(saved);
+    });
+  }, [initialEmail, setCurrency]);
 
   const isRegister = mode === "register";
 
@@ -118,6 +131,11 @@ export function SignInScreen({
     setSubmitting(true);
     try {
       const result = isRegister ? await register(clean, password) : await login(clean, password);
+      const accountEmail = result.user.email || clean;
+      const saved = currencyTouched.current ? null : await readUserCurrency(accountEmail);
+      const chosen = saved ?? currencyCode;
+      await saveCurrency(chosen, accountEmail);
+      setCurrency(chosen);
       onAuthenticated({
         id: result.user.id,
         email: result.user.email || clean,
@@ -218,6 +236,14 @@ export function SignInScreen({
                   textContentType="emailAddress"
                   keyboardType="email-address"
                   returnKeyType="next"
+                  onBlur={() => {
+                    if (currencyTouched.current) return;
+                    const clean = normalizeEmail(email);
+                    if (!clean) return;
+                    void readUserCurrency(clean).then((saved) => {
+                      if (saved && !currencyTouched.current) setCurrency(saved);
+                    });
+                  }}
                   onSubmitEditing={() => passwordRef.current?.focus()}
                   placeholder="you@example.com"
                   placeholderTextColor={colors.muted}
@@ -340,6 +366,15 @@ export function SignInScreen({
                   <Text style={styles.errorText}>{error}</Text>
                 </View>
               ) : null}
+
+              <CurrencyPicker
+                value={currencyCode}
+                disabled={submitting}
+                onChange={(next) => {
+                  currencyTouched.current = true;
+                  setCurrency(next);
+                }}
+              />
 
               <Pressable
                 disabled={submitting}
@@ -554,14 +589,14 @@ const styles = StyleSheet.create({
     width: "100%",
     minWidth: 0,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 11,
     fontSize: 15,
     lineHeight: 20,
     color: colors.ink,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     fontFamily: fonts.ui,
   },
   passwordWrap: {
@@ -570,9 +605,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 12,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     overflow: "hidden",
   },
   passwordInput: {

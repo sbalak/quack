@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { getCurrency } from "../lib/currency";
 import { formatOrdinal } from "../lib/loans";
 import { parseMoney } from "../lib/money";
 import type { CardPayMode, CreditCard, CreditCardInput } from "../lib/types";
@@ -172,7 +173,7 @@ export function CardFormModal({
 
             <View style={styles.fieldRow}>
               <View style={styles.fieldHalf}>
-                <Text style={styles.label}>Outstanding / used (₹)</Text>
+                <Text style={styles.label}>Outstanding / used ({getCurrency().symbol})</Text>
                 <TextInput
                   value={used}
                   onChangeText={setUsed}
@@ -183,7 +184,7 @@ export function CardFormModal({
                 />
               </View>
               <View style={styles.fieldHalf}>
-                <Text style={styles.label}>Credit limit (₹)</Text>
+                <Text style={styles.label}>Credit limit ({getCurrency().symbol})</Text>
                 <TextInput
                   value={limit}
                   onChangeText={setLimit}
@@ -222,7 +223,7 @@ export function CardFormModal({
 
             <View style={styles.fieldRow}>
               <View style={styles.fieldHalf}>
-                <Text style={styles.label}>Minimum due (₹)</Text>
+                <Text style={styles.label}>Minimum due ({getCurrency().symbol})</Text>
                 <TextInput
                   value={minPay}
                   onChangeText={setMinPay}
@@ -402,13 +403,13 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 13, lineHeight: 18, fontFamily: fonts.uiMedium },
   input: {
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.fieldBorder,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 11,
     fontSize: 16,
     color: colors.ink,
-    backgroundColor: colors.mist,
+    backgroundColor: colors.field,
     fontFamily: fonts.ui,
     minWidth: 0,
   },
