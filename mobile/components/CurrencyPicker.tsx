@@ -6,14 +6,17 @@ export function CurrencyPicker({
   value,
   onChange,
   disabled = false,
+  heading = true,
 }: {
   value: CurrencyCode;
   onChange: (code: CurrencyCode) => void;
   disabled?: boolean;
+  /** Hide the "Currency" label when a surrounding section already names it. */
+  heading?: boolean;
 }) {
   return (
     <View style={styles.wrap}>
-      <Text style={styles.label}>Currency</Text>
+      {heading ? <Text style={styles.label}>Currency</Text> : null}
       <Text style={styles.hint}>Amounts across Quack use this currency. Rupee is the usual starting point.</Text>
       <View style={styles.list}>
         {CURRENCIES.map((item) => {
@@ -21,6 +24,9 @@ export function CurrencyPicker({
           return (
             <Pressable
               key={item.code}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on, disabled }}
+              accessibilityLabel={`${item.name}${on ? ", selected" : ""}`}
               disabled={disabled}
               onPress={() => onChange(item.code)}
               style={[styles.row, on && styles.rowOn, disabled && styles.disabled]}

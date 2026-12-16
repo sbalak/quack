@@ -13,6 +13,7 @@ const TAB_META: Record<string, { label: string; icon: IconName; activeIcon: Icon
   spend: { label: "Spend", icon: "receipt-outline", activeIcon: "receipt" },
   balances: { label: "Bills", icon: "wallet-outline", activeIcon: "wallet" },
   wealth: { label: "Wealth", icon: "trending-up-outline", activeIcon: "trending-up" },
+  account: { label: "Account", icon: "person-outline", activeIcon: "person" },
 };
 
 type CustomTabBarProps = {
@@ -114,6 +115,7 @@ export default function TabLayout() {
       <Tabs.Screen name="spend" options={{ title: "Spend" }} />
       <Tabs.Screen name="balances" options={{ title: "Bills" }} />
       <Tabs.Screen name="wealth" options={{ title: "Wealth" }} />
+      <Tabs.Screen name="account" options={{ title: "Account" }} />
     </Tabs>
   );
 }
@@ -153,7 +155,7 @@ const styles = StyleSheet.create({
   },
   tabPressed: { opacity: 0.72 },
   iconPill: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
     alignItems: "center",

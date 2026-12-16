@@ -1,13 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { ComparisonChart } from "../../components/ComparisonChart";
-import { CurrencyPicker } from "../../components/CurrencyPicker";
 import { useCurrency } from "../../components/CurrencyProvider";
 import { ScenarioBoard } from "../../components/ScenarioBoard";
 import { SharingSection } from "../../components/SharingSection";
 import { UpcomingReminders } from "../../components/UpcomingReminders";
 import {
-  ActionButton,
   Card,
   EmptyState,
   HeroMoney,
@@ -18,27 +16,16 @@ import {
   UtilizationBar,
 } from "../../components/ui";
 import { colors, fonts } from "../../components/theme";
-import { ApiError } from "../../lib/api";
 import { linesForMonth, placementsFromScenario } from "../../lib/books";
 import { nextCardDueLabel, utilization } from "../../lib/cards";
 import { buildAdvice, commitRoom, forecastMonth } from "../../lib/forecast";
 import { formatInr, formatPercent } from "../../lib/money";
-import { downloadExport, downloadJsonBackup } from "../../lib/exportFile";
 import { currentMonth, formatMonth, shiftMonth } from "../../lib/months";
-import { useSession } from "../../lib/session";
 import { useStore } from "../../lib/store";
 
 export default function DashboardScreen() {
   const store = useStore();
-  const session = useSession();
-  const currency = useCurrency();
-  const [accountNote, setAccountNote] = useState("");
-  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
-  const [confirmResetBook, setConfirmResetBook] = useState(false);
-  const [deletingAccount, setDeletingAccount] = useState(false);
-  const [resettingBook, setResettingBook] = useState(false);
-  const isMember = store.me?.book.role === "member";
-  const ownerEmail = store.me?.book.ownerEmail || store.sharing?.sharedBook?.ownerEmail || "";
+  useCurrency();
   const month = currentMonth();
   const next = shiftMonth(month, 1);
   const placed = store.placements;
@@ -273,156 +260,6 @@ export default function DashboardScreen() {
       ) : null}
 
       <SharingSection />
-
-      <Section title="Account">
-        <Card>
-          {store.me?.email ? <Muted>{store.me.email}</Muted> : <Muted>{session.email}</Muted>}
-          <Muted>
-            {isMember
-              ? `Viewing ${ownerEmail ? `${ownerEmail}’s` : "a"} shared book. You keep your own sign-in and can edit everything here.`
-              : "Your books stay on this email. There is no public profile."}
-          </Muted>
-          <CurrencyPicker
-            value={currency.code}
-            disabled={deletingAccount || resettingBook}
-            onChange={currency.setCurrency}
-          />
-          <View style={styles.accountActions}>
-            <ActionButton
-              label="Export"
-              icon="download-outline"
-              variant="secondary"
-              disabled={deletingAccount || resettingBook}
-              onPress={() => {
-                setAccountNote("");
-                setConfirmDeleteAccount(false);
-                setConfirmResetBook(false);
-                void downloadExport()
-                  .then(() => setAccountNote("Export ready."))
-                  .catch((cause: unknown) => {
-                    if (cause instanceof ApiError && cause.status === 401) return;
-                    setAccountNote(cause instanceof Error ? cause.message : "Could not export your books.");
-                  });
-              }}
-            />
-            {!isMember ? (
-              <ActionButton
-                label="Start fresh"
-                icon="refresh-outline"
-                variant="secondary"
-                disabled={deletingAccount || resettingBook}
-                onPress={() => {
-                  setAccountNote("");
-                  setConfirmDeleteAccount(false);
-                  setConfirmResetBook(true);
-                }}
-              />
-            ) : null}
-            <ActionButton
-              label="Sign out"
-              icon="log-out-outline"
-              variant="secondary"
-              disabled={deletingAccount || resettingBook}
-              onPress={() => void session.signOut()}
-            />
-            <ActionButton
-              label="Delete account"
-              icon="trash-outline"
-              variant="danger"
-              disabled={deletingAccount || resettingBook}
-              onPress={() => {
-                setAccountNote("");
-                setConfirmResetBook(false);
-                setConfirmDeleteAccount(true);
-              }}
-            />
-          </View>
-          {confirmResetBook ? (
-            <View style={styles.deleteConfirmBox}>
-              <Text style={styles.deleteConfirmText}>
-                This wipes your book and loads a starter: Salary under Income, plus sample expenses under Housing and
-                Groceries. You can rename or replace those categories. A JSON backup downloads first.
-              </Text>
-              <View style={styles.deleteConfirmActions}>
-                <ActionButton
-                  label="Cancel"
-                  variant="secondary"
-                  disabled={resettingBook}
-                  onPress={() => setConfirmResetBook(false)}
-                />
-                <ActionButton
-                  label={resettingBook ? "Resetting…" : "Wipe and start fresh"}
-                  icon="refresh-outline"
-                  variant="danger"
-                  disabled={resettingBook}
-                  onPress={() => {
-                    if (resettingBook) return;
-                    setResettingBook(true);
-                    setAccountNote("");
-                    void (async () => {
-                      try {
-                        await downloadExport();
-                        const backup = await store.resetBook();
-                        try {
-                          await downloadJsonBackup(backup, "quack-backup-before-reset.json");
-                        } catch {
-                          // Primary export already saved; nested backup is optional.
-                        }
-                        setConfirmResetBook(false);
-                        setAccountNote("Backup saved. Fresh starter template loaded.");
-                      } catch (cause: unknown) {
-                        if (cause instanceof ApiError && cause.status === 401) return;
-                        setAccountNote(cause instanceof Error ? cause.message : "Could not reset your book.");
-                      } finally {
-                        setResettingBook(false);
-                      }
-                    })();
-                  }}
-                />
-              </View>
-            </View>
-          ) : null}
-          {confirmDeleteAccount ? (
-            <View style={styles.deleteConfirmBox}>
-              <Text style={styles.deleteConfirmText}>
-                {isMember
-                  ? `This permanently deletes your Quack account and removes your access. ${
-                      ownerEmail ? `${ownerEmail}’s` : "The owner’s"
-                    } shared book will not be affected.`
-                  : "This permanently deletes your Quack account and books."}
-              </Text>
-              <View style={styles.deleteConfirmActions}>
-                <ActionButton
-                  label="Cancel"
-                  variant="secondary"
-                  disabled={deletingAccount}
-                  onPress={() => setConfirmDeleteAccount(false)}
-                />
-                <ActionButton
-                  label={deletingAccount ? "Deleting…" : "Confirm delete"}
-                  variant="danger"
-                  disabled={deletingAccount}
-                  onPress={() => {
-                    if (deletingAccount) return;
-                    setAccountNote("");
-                    setDeletingAccount(true);
-                    void store
-                      .deleteMe()
-                      .then(() => session.signOut({ skipServerLogout: true }))
-                      .catch((cause: unknown) => {
-                        setDeletingAccount(false);
-                        setConfirmDeleteAccount(false);
-                        if (cause instanceof ApiError && cause.status === 401) return;
-                        setAccountNote(cause instanceof Error ? cause.message : "Could not delete the account.");
-                      });
-                  }}
-                />
-              </View>
-            </View>
-          ) : null}
-          {accountNote ? <Text style={styles.accountNote}>{accountNote}</Text> : null}
-        </Card>
-      </Section>
     </Screen>
   );
 }
@@ -505,32 +342,4 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   bad: { color: colors.coral },
-  accountActions: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 4 },
-  deleteConfirmBox: {
-    width: "100%",
-    minWidth: 0,
-    backgroundColor: colors.coralSoft,
-    borderWidth: 1,
-    borderColor: colors.borderBad,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    gap: 10,
-    marginTop: 4,
-    overflow: "hidden",
-  },
-  deleteConfirmText: {
-    color: colors.ink,
-    fontSize: 13,
-    lineHeight: 19,
-    fontFamily: fonts.uiMedium,
-    flexShrink: 1,
-  },
-  deleteConfirmActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-  },
-  accountNote: { color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.ui },
 });

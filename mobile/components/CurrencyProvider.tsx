@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { readCurrency, readCurrencySync, saveCurrency, setActiveCurrency, type CurrencyCode } from "../lib/currency";
 
 type CurrencyContextValue = {
@@ -12,11 +12,16 @@ export function CurrencyProvider({ email, children }: { email: string; children:
   const [code, setCode] = useState<CurrencyCode>(() => readCurrencySync(email));
   // formatInr reads this during render, so it has to be current before children paint.
   setActiveCurrency(code);
+  // A stored read that resolves after a tap must not put the old currency back.
+  const selection = useRef(0);
 
   useEffect(() => {
     let live = true;
+    const stamp = selection.current;
     void readCurrency(email).then((next) => {
-      if (live) setCode(next);
+      if (!live || selection.current !== stamp) return;
+      setActiveCurrency(next);
+      setCode(next);
     });
     return () => {
       live = false;
@@ -25,6 +30,8 @@ export function CurrencyProvider({ email, children }: { email: string; children:
 
   const setCurrency = useCallback(
     (next: CurrencyCode) => {
+      selection.current += 1;
+      setActiveCurrency(next);
       setCode(next);
       void saveCurrency(next, email);
     },

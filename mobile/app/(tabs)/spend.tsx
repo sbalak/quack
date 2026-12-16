@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCurrency } from "../../components/CurrencyProvider";
 import { DateField } from "../../components/DateField";
 import { PaidViaField } from "../../components/PaidViaField";
 import { ActionButton, AddButton, Card, EmptyState, Muted, Screen, Section, type ScreenHandle } from "../../components/ui";
@@ -32,6 +33,7 @@ function isDay(value: string) {
 
 export default function SpendScreen() {
   const store = useStore();
+  useCurrency();
   const screenRef = useRef<ScreenHandle>(null);
   const amountRef = useRef<TextInput>(null);
   const [editingId, setEditingId] = useState<string | null>(null);

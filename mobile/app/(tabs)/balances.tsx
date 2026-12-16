@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { CardDetailModal } from "../../components/CardDetailModal";
+import { useCurrency } from "../../components/CurrencyProvider";
 import { CardFormModal } from "../../components/CardFormModal";
 import { LoanDetailModal } from "../../components/LoanDetailModal";
 import { LoanFormModal } from "../../components/LoanFormModal";
@@ -28,6 +29,7 @@ import { PAY_MODE_LABEL, SUBSCRIPTION_CADENCE_LABEL } from "../../lib/types";
 
 export default function BalancesScreen() {
   const store = useStore();
+  useCurrency();
   const now = currentMonth();
   const today = todayIso();
   const [detailCardId, setDetailCardId] = useState<string | null>(null);

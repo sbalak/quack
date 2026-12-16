@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCurrency } from "../../components/CurrencyProvider";
 import { Editor, type Field } from "../../components/Editor";
 import { AddButton, Card, EmptyState, RowButton, Screen, Section } from "../../components/ui";
 import { formatInr, formatSignedInr, parseMoney } from "../../lib/money";
@@ -36,6 +37,7 @@ const retirementFields: Field[] = [
 
 export default function WealthScreen() {
   const store = useStore();
+  useCurrency();
   const [position, setPosition] = useState<Position | "new" | null>(null);
   const [scheme, setScheme] = useState<RetirementAccount | "new" | null>(null);
   const [positionBusy, setPositionBusy] = useState(false);

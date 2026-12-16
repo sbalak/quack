@@ -35,8 +35,24 @@ export function isCurrencyCode(value: string): value is CurrencyCode {
   return CURRENCIES.some((item) => item.code === value);
 }
 
-function emailKey(email: string) {
+/** SecureStore keys allow only letters, numbers, ".", "-", and "_", so an email cannot be the key. */
+function storageEmailKey(email: string) {
+  const normalized = email.trim().toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${DEVICE_KEY}.${(hash >>> 0).toString(16)}`;
+}
+
+/** Previous web key. Kept so a choice saved before the key fix still loads. */
+function legacyEmailKey(email: string) {
   return `${DEVICE_KEY}:${email.trim().toLowerCase()}`;
+}
+
+function asCurrency(raw: string | null | undefined): CurrencyCode | null {
+  return raw && isCurrencyCode(raw) ? raw : null;
 }
 
 function readWeb(key: string): string | null {
@@ -57,8 +73,9 @@ function writeWeb(key: string, value: string) {
 
 export function readCurrencySync(email = ""): CurrencyCode {
   if (Platform.OS !== "web") return active;
-  const raw = (email ? readWeb(emailKey(email)) : null) ?? readWeb(DEVICE_KEY) ?? "";
-  return isCurrencyCode(raw) ? raw : "INR";
+  const raw =
+    (email ? readWeb(storageEmailKey(email)) ?? readWeb(legacyEmailKey(email)) : null) ?? readWeb(DEVICE_KEY) ?? "";
+  return asCurrency(raw) ?? "INR";
 }
 
 /** Currency this user last chose, or null if they have not chosen one yet. */
@@ -66,12 +83,10 @@ export async function readUserCurrency(email: string): Promise<CurrencyCode | nu
   const key = email.trim();
   if (!key) return null;
   if (Platform.OS === "web") {
-    const raw = readWeb(emailKey(key)) ?? "";
-    return isCurrencyCode(raw) ? raw : null;
+    return asCurrency(readWeb(storageEmailKey(key)) ?? readWeb(legacyEmailKey(key)));
   }
   try {
-    const raw = (await SecureStore.getItemAsync(emailKey(key))) ?? "";
-    return isCurrencyCode(raw) ? raw : null;
+    return asCurrency(await SecureStore.getItemAsync(storageEmailKey(key)));
   } catch {
     return null;
   }
@@ -79,24 +94,30 @@ export async function readUserCurrency(email: string): Promise<CurrencyCode | nu
 
 export async function readCurrency(email = ""): Promise<CurrencyCode> {
   if (Platform.OS === "web") return readCurrencySync(email);
+  const trimmed = email.trim();
+  if (trimmed) {
+    try {
+      const userCode = asCurrency(await SecureStore.getItemAsync(storageEmailKey(trimmed)));
+      if (userCode) return userCode;
+    } catch {
+      // An unreadable per-user key must not hide the device-wide choice.
+    }
+  }
   try {
-    const raw =
-      (email ? await SecureStore.getItemAsync(emailKey(email)) : null) ??
-      (await SecureStore.getItemAsync(DEVICE_KEY)) ??
-      "";
-    return isCurrencyCode(raw) ? raw : "INR";
+    return asCurrency(await SecureStore.getItemAsync(DEVICE_KEY)) ?? "INR";
   } catch {
-    return "INR";
+    return active;
   }
 }
 
 export async function saveCurrency(code: CurrencyCode, email = "") {
   setActiveCurrency(code);
+  const trimmed = email.trim();
   if (Platform.OS === "web") {
     writeWeb(DEVICE_KEY, code);
-    if (email.trim()) writeWeb(emailKey(email), code);
+    if (trimmed) writeWeb(storageEmailKey(trimmed), code);
     return;
   }
   await SecureStore.setItemAsync(DEVICE_KEY, code).catch(() => undefined);
-  if (email.trim()) await SecureStore.setItemAsync(emailKey(email), code).catch(() => undefined);
+  if (trimmed) await SecureStore.setItemAsync(storageEmailKey(trimmed), code).catch(() => undefined);
 }

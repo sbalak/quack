@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ComparisonChart } from "../../components/ComparisonChart";
+import { useCurrency } from "../../components/CurrencyProvider";
 import { Editor, type Field } from "../../components/Editor";
 import {
   ActionButton,
@@ -171,6 +172,7 @@ const commitmentFields: Field[] = [
 
 export default function MonthScreen() {
   const store = useStore();
+  useCurrency();
   const now = currentMonth();
   const [month, setMonth] = useState(now);
   const [mode, setMode] = useState<ForecastMode>("plan");
