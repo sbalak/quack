@@ -1,10 +1,15 @@
 ﻿name: Mobile deploy (Azure SWA)
 
-# Manual production deploy. API URL and SWA token are read from Azure at runtime.
+# Production web deploy after Mobile CI succeeds on main, or by manual dispatch.
+# API URL and SWA token are read from Azure at runtime.
 # Native iOS/Android: use EAS Build from mobile/ — not wired for automatic store submit.
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: [Mobile CI]
+    types: [completed]
+    branches: [main]
 
 permissions:
   id-token: write
@@ -12,10 +17,19 @@ permissions:
 
 jobs:
   build_and_deploy:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.event == 'push'
+      )
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Azure Login (OIDC)
         uses: azure/login@v2
