@@ -239,7 +239,7 @@ func (s *Store) postDueAutoPays(ctx context.Context, userID string, loanIDs, car
 			}
 		}
 
-		loaded, err := loadBook(ctx, tx, userID)
+		loaded, err := loadBook(ctx, tx, userID, todayIST)
 		if err != nil {
 			return err
 		}

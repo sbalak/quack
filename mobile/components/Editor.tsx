@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { DateField } from "./DateField";
 import { MonthField } from "./MonthField";
@@ -25,6 +25,9 @@ export function Editor({
   onDelete,
   notice,
   busy = false,
+  footer,
+  deleteHint,
+  onValuesChange,
 }: {
   visible: boolean;
   title: string;
@@ -36,11 +39,17 @@ export function Editor({
   notice?: string;
   /** When true, Save shows in-progress copy and actions are disabled. */
   busy?: boolean;
+  footer?: ReactNode;
+  deleteHint?: string;
+  onValuesChange?: (values: Record<string, string>) => void;
 }) {
   const initialRef = useRef(initial);
   initialRef.current = initial;
   const [values, setValues] = useState(initial);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const onValuesChangeRef = useRef(onValuesChange);
+  onValuesChangeRef.current = onValuesChange;
 
   useEffect(() => {
     if (visible) {
@@ -48,6 +57,10 @@ export function Editor({
       setConfirmDelete(false);
     }
   }, [visible]);
+
+  useEffect(() => {
+    if (visible) onValuesChangeRef.current?.(values);
+  }, [values, visible]);
 
   return (
     <Modal
@@ -128,6 +141,8 @@ export function Editor({
                 <Text style={styles.primaryText}>{busy ? "Saving…" : "Save"}</Text>
               </Pressable>
             </View>
+            {footer}
+            {deleteHint && onDelete ? <Text style={styles.hint}>{deleteHint}</Text> : null}
             {onDelete ? (
               <Pressable
                 disabled={busy}

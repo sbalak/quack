@@ -36,6 +36,8 @@ export type Timestamps = {
 /** Server-issued uuid. The client never invents ids and never sends user_id. */
 export type EntityId = string;
 
+export type PositionStatus = "active" | "withdrawn";
+
 export type Position = {
   id: EntityId;
   kind: PositionKind;
@@ -43,7 +45,95 @@ export type Position = {
   invested: number;
   current: number;
   sip: number;
+  status: PositionStatus;
 } & Timestamps;
+
+export type SavingsKind = "fd" | "rd" | "recurring";
+export type SavingsCompounding = "simple" | "monthly" | "quarterly" | "half_yearly" | "yearly";
+export type SavingsPayout = "cumulative" | "monthly" | "quarterly" | "half_yearly" | "on_maturity";
+export type SavingsAutoRenew = "none" | "principal" | "principal_interest";
+export type SavingsStatus = "active" | "matured" | "withdrawn" | "renewed";
+export type WealthEventType =
+  | "open"
+  | "value_update"
+  | "contribution"
+  | "withdrawal"
+  | "installment"
+  | "interest"
+  | "topup"
+  | "partial_withdrawal"
+  | "premature_withdrawal"
+  | "maturity_keep"
+  | "maturity_withdraw"
+  | "renew";
+
+export type SavingsAccount = {
+  id: EntityId;
+  kind: SavingsKind;
+  name: string;
+  institution: string;
+  branch: string;
+  ifsc: string;
+  accountRef: string;
+  holderName: string;
+  nominee: string;
+  principal: number;
+  installment: number;
+  installmentDay: number | null;
+  deposited: number;
+  current: number;
+  rate: number | null;
+  compounding: SavingsCompounding;
+  payout: SavingsPayout;
+  /** YYYY-MM-DD */
+  startDate: string;
+  tenureMonths: number | null;
+  /** YYYY-MM-DD */
+  maturityDate: string;
+  maturityAmount: number | null;
+  taxSaver: boolean;
+  seniorCitizen: boolean;
+  autoRenew: SavingsAutoRenew;
+  status: SavingsStatus;
+  renewedFromId: string;
+  /** YYYY-MM-DD */
+  closedOn: string;
+  note: string;
+} & Timestamps;
+
+export type WealthEvent = {
+  id: EntityId;
+  entityType: "position" | "retirement" | "savings";
+  entityId: EntityId;
+  eventType: WealthEventType;
+  /** YYYY-MM-DD */
+  effectiveDate: string;
+  amount: number;
+  balanceAfter: number;
+  rateAfter: number | null;
+  maturityDateAfter: string;
+  openedSavingsId: string;
+  note: string;
+} & Timestamps;
+
+export type WealthLine = {
+  entityType: string;
+  entityId: EntityId;
+  name: string;
+  kind: string;
+  amount: number;
+};
+
+export type WealthPoint = {
+  period: string;
+  total: number;
+  lines: WealthLine[];
+};
+
+export type WealthTimeline = {
+  months: WealthPoint[];
+  years: WealthPoint[];
+};
 
 export type RetirementAccount = {
   id: EntityId;
@@ -218,9 +308,11 @@ export type BalanceEntityType =
   | "liability"
   | "credit_card"
   | "line"
-  | "commitment";
+  | "commitment"
+  | "subscription"
+  | "savings";
 
-export type PeriodKind = "day" | "month";
+export type PeriodKind = "day" | "month" | "year";
 
 export type BalanceEvent = {
   id: EntityId;
@@ -283,6 +375,9 @@ export type SharingState = {
 /** One user's books, in the names the screens already use. */
 export type Books = {
   positions: Position[];
+  savings: SavingsAccount[];
+  wealthEvents: WealthEvent[];
+  wealthTimeline: WealthTimeline;
   retirement: RetirementAccount[];
   liabilities: Liability[];
   liabilityEvents: LiabilityEvent[];
@@ -303,7 +398,16 @@ export type Books = {
   spends: Spend[];
 };
 
-export type PositionInput = Omit<Position, "id" | "createdAt" | "updatedAt">;
+export type PositionInput = Omit<Position, "id" | "createdAt" | "updatedAt" | "status">;
+export type SavingsInput = Omit<SavingsAccount, "id" | "createdAt" | "updatedAt" | "status" | "renewedFromId" | "closedOn">;
+export type WealthEventInput = {
+  eventType: WealthEventType;
+  effectiveDate?: string;
+  amount?: number;
+  rateAfter?: number | null;
+  tenureMonths?: number | null;
+  note?: string;
+};
 export type RetirementInput = Omit<RetirementAccount, "id" | "createdAt" | "updatedAt">;
 export type LiabilityInput = Omit<Liability, "id" | "createdAt" | "updatedAt">;
 export type LiabilityEventInput = {
@@ -375,6 +479,34 @@ export const POSITION_LABEL: Record<PositionKind, string> = {
   stock: "Stock",
   gold: "Gold",
   property: "Property",
+};
+
+export const SAVINGS_LABEL: Record<SavingsKind, string> = {
+  fd: "Fixed deposit",
+  rd: "Recurring deposit",
+  recurring: "Recurring savings",
+};
+
+export const SAVINGS_STATUS_LABEL: Record<SavingsStatus, string> = {
+  active: "Active",
+  matured: "Matured",
+  withdrawn: "Withdrawn",
+  renewed: "Moved to a new deposit",
+};
+
+export const WEALTH_EVENT_LABEL: Record<WealthEventType, string> = {
+  open: "Opened",
+  value_update: "Value updated",
+  contribution: "Money added",
+  withdrawal: "Withdrawn",
+  installment: "Installment",
+  interest: "Interest credited",
+  topup: "Top-up",
+  partial_withdrawal: "Partial withdrawal",
+  premature_withdrawal: "Closed early",
+  maturity_keep: "Kept rolling",
+  maturity_withdraw: "Withdrawn at maturity",
+  renew: "Opened another deposit",
 };
 
 export const PAY_MODE_LABEL: Record<CardPayMode, string> = {

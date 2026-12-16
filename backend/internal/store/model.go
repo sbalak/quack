@@ -43,6 +43,7 @@ type Position struct {
 	Invested  money.Money `json:"invested"`
 	Current   money.Money `json:"current"`
 	SIP       money.Money `json:"sip"`
+	Status    string      `json:"status"`
 	CreatedAt time.Time   `json:"createdAt"`
 	UpdatedAt time.Time   `json:"updatedAt"`
 }
@@ -54,6 +55,121 @@ type PositionInput struct {
 	Invested money.Money `json:"invested"`
 	Current  money.Money `json:"current"`
 	SIP      money.Money `json:"sip"`
+}
+
+type SavingsAccount struct {
+	ID             string       `json:"id"`
+	Kind           string       `json:"kind"`
+	Name           string       `json:"name"`
+	Institution    string       `json:"institution"`
+	Branch         string       `json:"branch"`
+	IFSC           string       `json:"ifsc"`
+	AccountRef     string       `json:"accountRef"`
+	HolderName     string       `json:"holderName"`
+	Nominee        string       `json:"nominee"`
+	Principal      money.Money  `json:"principal"`
+	Installment    money.Money  `json:"installment"`
+	InstallmentDay *int         `json:"installmentDay"`
+	Deposited      money.Money  `json:"deposited"`
+	Current        money.Money  `json:"current"`
+	Rate           *float64     `json:"rate"`
+	Compounding    string       `json:"compounding"`
+	Payout         string       `json:"payout"`
+	StartDate      string       `json:"startDate"`
+	TenureMonths   *int         `json:"tenureMonths"`
+	MaturityDate   string       `json:"maturityDate"`
+	MaturityAmount *money.Money `json:"maturityAmount"`
+	TaxSaver       bool         `json:"taxSaver"`
+	SeniorCitizen  bool         `json:"seniorCitizen"`
+	AutoRenew      string       `json:"autoRenew"`
+	Status         string       `json:"status"`
+	RenewedFromID  string       `json:"renewedFromId"`
+	ClosedOn       string       `json:"closedOn"`
+	Note           string       `json:"note"`
+	CreatedAt      time.Time    `json:"createdAt"`
+	UpdatedAt      time.Time    `json:"updatedAt"`
+}
+
+type SavingsInput struct {
+	Kind           string       `json:"kind"`
+	Name           string       `json:"name"`
+	Institution    string       `json:"institution"`
+	Branch         string       `json:"branch"`
+	IFSC           string       `json:"ifsc"`
+	AccountRef     string       `json:"accountRef"`
+	HolderName     string       `json:"holderName"`
+	Nominee        string       `json:"nominee"`
+	Principal      money.Money  `json:"principal"`
+	Installment    money.Money  `json:"installment"`
+	InstallmentDay *int         `json:"installmentDay"`
+	Deposited      money.Money  `json:"deposited"`
+	Current        money.Money  `json:"current"`
+	Rate           *float64     `json:"rate"`
+	Compounding    string       `json:"compounding"`
+	Payout         string       `json:"payout"`
+	StartDate      string       `json:"startDate"`
+	TenureMonths   *int         `json:"tenureMonths"`
+	MaturityDate   string       `json:"maturityDate"`
+	MaturityAmount *money.Money `json:"maturityAmount"`
+	TaxSaver       bool         `json:"taxSaver"`
+	SeniorCitizen  bool         `json:"seniorCitizen"`
+	AutoRenew      string       `json:"autoRenew"`
+	Note           string       `json:"note"`
+}
+
+type WealthEvent struct {
+	ID                string      `json:"id"`
+	EntityType        string      `json:"entityType"`
+	EntityID          string      `json:"entityId"`
+	EventType         string      `json:"eventType"`
+	EffectiveDate     string      `json:"effectiveDate"`
+	Amount            money.Money `json:"amount"`
+	BalanceAfter      money.Money `json:"balanceAfter"`
+	RateAfter         *float64    `json:"rateAfter"`
+	MaturityDateAfter string      `json:"maturityDateAfter"`
+	OpenedSavingsID   string      `json:"openedSavingsId"`
+	Note              string      `json:"note"`
+	CreatedAt         time.Time   `json:"createdAt"`
+	UpdatedAt         time.Time   `json:"updatedAt"`
+}
+
+type WealthEventInput struct {
+	EventType     string      `json:"eventType"`
+	EffectiveDate string      `json:"effectiveDate"`
+	Amount        money.Money `json:"amount"`
+	RateAfter     *float64    `json:"rateAfter"`
+	TenureMonths  *int        `json:"tenureMonths"`
+	Note          string      `json:"note"`
+}
+
+type SavingsEventResult struct {
+	Account SavingsAccount  `json:"account"`
+	Event   WealthEvent     `json:"event"`
+	Opened  *SavingsAccount `json:"opened,omitempty"`
+}
+
+type PositionEventResult struct {
+	Position Position    `json:"position"`
+	Event    WealthEvent `json:"event"`
+}
+
+type WealthLine struct {
+	EntityType string      `json:"entityType"`
+	EntityID   string      `json:"entityId"`
+	Name       string      `json:"name"`
+	Kind       string      `json:"kind"`
+	Amount     money.Money `json:"amount"`
+}
+
+type WealthPoint struct {
+	Period string       `json:"period"`
+	Total  money.Money  `json:"total"`
+	Lines  []WealthLine `json:"lines"`
+}
+
+type WealthTimeline struct {
+	Months []WealthPoint `json:"months"`
+	Years  []WealthPoint `json:"years"`
 }
 
 type Retirement struct {
@@ -399,6 +515,9 @@ type SpendInput struct {
 
 type Book struct {
 	Positions            []Position            `json:"positions"`
+	Savings              []SavingsAccount      `json:"savings"`
+	WealthEvents         []WealthEvent         `json:"wealthEvents"`
+	WealthTimeline       WealthTimeline        `json:"wealthTimeline"`
 	Retirement           []Retirement          `json:"retirement"`
 	Liabilities          []Liability           `json:"liabilities"`
 	LiabilityEvents      []LiabilityEvent      `json:"liabilityEvents"`
@@ -479,6 +598,9 @@ type ResetResult struct {
 func emptyBook() Book {
 	return Book{
 		Positions:            []Position{},
+		Savings:              []SavingsAccount{},
+		WealthEvents:         []WealthEvent{},
+		WealthTimeline:       WealthTimeline{Months: []WealthPoint{}, Years: []WealthPoint{}},
 		Retirement:           []Retirement{},
 		Liabilities:          []Liability{},
 		LiabilityEvents:      []LiabilityEvent{},

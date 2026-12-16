@@ -8,7 +8,20 @@ import (
 )
 
 const (
-	positionCols   = `LOWER(CONVERT(varchar(36), id)), kind, name, invested, [current], sip, created_at, updated_at`
+	positionCols = `LOWER(CONVERT(varchar(36), id)), kind, name, invested, [current], sip, status, created_at, updated_at`
+	savingsCols  = `LOWER(CONVERT(varchar(36), id)), kind, name, institution, branch, ifsc, account_ref, holder_name, nominee,
+		principal, installment, installment_day, deposited, [current], rate,
+		compounding, payout, CONVERT(char(10), start_date, 23), tenure_months,
+		COALESCE(CONVERT(char(10), maturity_date, 23), ''), maturity_amount,
+		tax_saver, senior_citizen, auto_renew, status,
+		COALESCE(LOWER(CONVERT(varchar(36), renewed_from_id)), ''),
+		COALESCE(CONVERT(char(10), closed_on, 23), ''),
+		note, created_at, updated_at`
+	wealthEventCols = `LOWER(CONVERT(varchar(36), id)), entity_type, LOWER(CONVERT(varchar(36), entity_id)), event_type,
+		CONVERT(char(10), effective_date, 23), amount, balance_after, rate_after,
+		COALESCE(CONVERT(char(10), maturity_date_after, 23), ''),
+		COALESCE(LOWER(CONVERT(varchar(36), opened_savings_id)), ''),
+		note, created_at, updated_at`
 	retirementCols = `LOWER(CONVERT(varchar(36), id)), name, balance, created_at, updated_at`
 	liabilityCols  = `LOWER(CONVERT(varchar(36), id)), name, paid, balance, emi, closed,
 		loan_type, rate_type, lender, original_principal, interest_rate,
@@ -43,7 +56,7 @@ const (
 func scanPosition(row scanner) (Position, error) {
 	var item Position
 	var invested, current, sip string
-	err := row.Scan(&item.ID, &item.Kind, &item.Name, &invested, &current, &sip, &item.CreatedAt, &item.UpdatedAt)
+	err := row.Scan(&item.ID, &item.Kind, &item.Name, &invested, &current, &sip, &item.Status, &item.CreatedAt, &item.UpdatedAt)
 	if noRows(err) {
 		return Position{}, missing()
 	}
@@ -58,6 +71,75 @@ func scanPosition(row scanner) (Position, error) {
 	}
 	if item.SIP, err = money.Parse(sip); err != nil {
 		return Position{}, err
+	}
+	if item.Status == "" {
+		item.Status = "active"
+	}
+	return item, nil
+}
+
+func scanSavings(row scanner) (SavingsAccount, error) {
+	var item SavingsAccount
+	var principal, installment, deposited, current string
+	var maturityAmount *string
+	err := row.Scan(
+		&item.ID, &item.Kind, &item.Name, &item.Institution, &item.Branch, &item.IFSC, &item.AccountRef, &item.HolderName, &item.Nominee,
+		&principal, &installment, &item.InstallmentDay, &deposited, &current, &item.Rate,
+		&item.Compounding, &item.Payout, &item.StartDate, &item.TenureMonths,
+		&item.MaturityDate, &maturityAmount,
+		&item.TaxSaver, &item.SeniorCitizen, &item.AutoRenew, &item.Status,
+		&item.RenewedFromID, &item.ClosedOn, &item.Note, &item.CreatedAt, &item.UpdatedAt,
+	)
+	if noRows(err) {
+		return SavingsAccount{}, missing()
+	}
+	if err != nil {
+		return SavingsAccount{}, err
+	}
+	if item.Principal, err = money.Parse(principal); err != nil {
+		return SavingsAccount{}, err
+	}
+	if item.Installment, err = money.Parse(installment); err != nil {
+		return SavingsAccount{}, err
+	}
+	if item.Deposited, err = money.Parse(deposited); err != nil {
+		return SavingsAccount{}, err
+	}
+	if item.Current, err = money.Parse(current); err != nil {
+		return SavingsAccount{}, err
+	}
+	if maturityAmount != nil {
+		parsed, err := money.Parse(*maturityAmount)
+		if err != nil {
+			return SavingsAccount{}, err
+		}
+		item.MaturityAmount = &parsed
+	}
+	if item.Status == "" {
+		item.Status = "active"
+	}
+	return item, nil
+}
+
+func scanWealthEvent(row scanner) (WealthEvent, error) {
+	var item WealthEvent
+	var amount, balance string
+	err := row.Scan(
+		&item.ID, &item.EntityType, &item.EntityID, &item.EventType, &item.EffectiveDate,
+		&amount, &balance, &item.RateAfter, &item.MaturityDateAfter, &item.OpenedSavingsID,
+		&item.Note, &item.CreatedAt, &item.UpdatedAt,
+	)
+	if noRows(err) {
+		return WealthEvent{}, missing()
+	}
+	if err != nil {
+		return WealthEvent{}, err
+	}
+	if item.Amount, err = money.Parse(amount); err != nil {
+		return WealthEvent{}, err
+	}
+	if item.BalanceAfter, err = money.Parse(balance); err != nil {
+		return WealthEvent{}, err
 	}
 	return item, nil
 }
@@ -382,11 +464,17 @@ func pinnedScenarioID(scenarios []Scenario) *string {
 	return &id
 }
 
-func loadBook(ctx context.Context, q bookLoader, userID string) (Book, error) {
+func loadBook(ctx context.Context, q bookLoader, userID, today string) (Book, error) {
 	book := emptyBook()
 	args := []any{userID}
 	var err error
 	if book.Positions, err = listRows(ctx, q, `SELECT `+positionCols+` FROM positions WHERE user_id = ? ORDER BY created_at, id`, args, scanPosition); err != nil {
+		return Book{}, err
+	}
+	if book.Savings, err = listRows(ctx, q, `SELECT `+savingsCols+` FROM savings_accounts WHERE user_id = ? ORDER BY created_at, id`, args, scanSavings); err != nil {
+		return Book{}, err
+	}
+	if book.WealthEvents, err = listRows(ctx, q, `SELECT `+wealthEventCols+` FROM wealth_events WHERE user_id = ? ORDER BY effective_date DESC, created_at DESC, id`, args, scanWealthEvent); err != nil {
 		return Book{}, err
 	}
 	if book.Retirement, err = listRows(ctx, q, `SELECT `+retirementCols+` FROM retirement WHERE user_id = ? ORDER BY created_at, id`, args, scanRetirement); err != nil {
@@ -437,6 +525,21 @@ func loadBook(ctx context.Context, q bookLoader, userID string) (Book, error) {
 		return Book{}, err
 	}
 	book.PinnedScenarioID = pinnedScenarioID(book.Scenarios)
+	labels := map[string]wealthName{}
+	for _, item := range book.Positions {
+		labels[wealthKey("position", item.ID)] = wealthName{Name: item.Name, Kind: item.Kind}
+	}
+	for _, item := range book.Retirement {
+		labels[wealthKey("retirement", item.ID)] = wealthName{Name: item.Name, Kind: "retirement"}
+	}
+	for _, item := range book.Savings {
+		labels[wealthKey("savings", item.ID)] = wealthName{Name: item.Name, Kind: item.Kind}
+	}
+	timeline, err := BuildWealthTimeline(synthesizeUntouched(book.WealthEvents, book.Positions, book.Retirement, book.Savings, today), labels, today)
+	if err != nil {
+		return Book{}, err
+	}
+	book.WealthTimeline = timeline
 	return book, nil
 }
 
@@ -444,7 +547,7 @@ func (s *Store) Books(ctx context.Context, userID string) (Book, error) {
 	now := s.clock()
 	var book Book
 	err := s.txReadOnly(ctx, func(tx sqlTx) error {
-		loaded, err := loadBook(ctx, tx, userID)
+		loaded, err := loadBook(ctx, tx, userID, plan.TodayIST(now))
 		if err != nil {
 			return err
 		}
@@ -470,7 +573,7 @@ func (s *Store) Books(ctx context.Context, userID string) (Book, error) {
 			return Book{}, err
 		}
 		err = s.txReadOnly(ctx, func(tx sqlTx) error {
-			loaded, err := loadBook(ctx, tx, userID)
+			loaded, err := loadBook(ctx, tx, userID, plan.TodayIST(now))
 			if err != nil {
 				return err
 			}
@@ -493,7 +596,7 @@ func (s *Store) Books(ctx context.Context, userID string) (Book, error) {
 func (s *Store) Export(ctx context.Context, userID string) (Export, error) {
 	var out Export
 	err := s.txReadOnly(ctx, func(tx sqlTx) error {
-		book, err := loadBook(ctx, tx, userID)
+		book, err := loadBook(ctx, tx, userID, plan.TodayIST(s.clock()))
 		if err != nil {
 			return err
 		}

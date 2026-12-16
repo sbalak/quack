@@ -32,6 +32,13 @@ import type {
   Position,
   PositionInput,
   PositionKind,
+  SavingsAccount,
+  SavingsAutoRenew,
+  SavingsCompounding,
+  SavingsInput,
+  SavingsKind,
+  SavingsPayout,
+  SavingsStatus,
   RateType,
   RetirementAccount,
   RetirementInput,
@@ -50,6 +57,10 @@ import type {
   SubscriptionPaymentInput,
   TemplateLine,
   Timestamps,
+  WealthEvent,
+  WealthEventInput,
+  WealthPoint,
+  WealthTimeline,
 } from "./types";
 
 export class ApiError extends Error {
@@ -161,6 +172,27 @@ function optionalInt(value: unknown): number | null {
 }
 
 const POSITION_KINDS = ["mutual_fund", "stock", "gold", "property"] as const;
+const POSITION_STATUSES = ["active", "withdrawn"] as const;
+const SAVINGS_KINDS = ["fd", "rd", "recurring"] as const;
+const SAVINGS_COMPOUNDING = ["simple", "monthly", "quarterly", "half_yearly", "yearly"] as const;
+const SAVINGS_PAYOUT = ["cumulative", "monthly", "quarterly", "half_yearly", "on_maturity"] as const;
+const SAVINGS_AUTO_RENEW = ["none", "principal", "principal_interest"] as const;
+const SAVINGS_STATUSES = ["active", "matured", "withdrawn", "renewed"] as const;
+const WEALTH_EVENT_TYPES = [
+  "open",
+  "value_update",
+  "contribution",
+  "withdrawal",
+  "installment",
+  "interest",
+  "topup",
+  "partial_withdrawal",
+  "premature_withdrawal",
+  "maturity_keep",
+  "maturity_withdraw",
+  "renew",
+] as const;
+const WEALTH_ENTITY_TYPES = ["position", "retirement", "savings"] as const;
 const CADENCES = ["monthly", "quarterly", "half_yearly", "yearly", "once"] as const;
 const SUBSCRIPTION_CADENCES = ["monthly", "quarterly", "half_yearly", "yearly", "custom"] as const;
 const DIRECTIONS = ["in", "out"] as const;
@@ -230,7 +262,85 @@ function normalizePosition(row: JsonRecord): Position {
     invested: money(pick(row, "invested")),
     current: money(pick(row, "current")),
     sip: money(pick(row, "sip")),
+    status: oneOf(pick(row, "status"), POSITION_STATUSES, "active"),
     ...stamps(row),
+  };
+}
+
+function normalizeSavings(row: JsonRecord): SavingsAccount {
+  return {
+    id: text(pick(row, "id")),
+    kind: oneOf<SavingsKind>(pick(row, "kind"), SAVINGS_KINDS, "fd"),
+    name: text(pick(row, "name")),
+    institution: text(pick(row, "institution")),
+    branch: text(pick(row, "branch")),
+    ifsc: text(pick(row, "ifsc")),
+    accountRef: text(pick(row, "accountRef", "account_ref")),
+    holderName: text(pick(row, "holderName", "holder_name")),
+    nominee: text(pick(row, "nominee")),
+    principal: money(pick(row, "principal")),
+    installment: money(pick(row, "installment")),
+    installmentDay: optionalInt(pick(row, "installmentDay", "installment_day")),
+    deposited: money(pick(row, "deposited")),
+    current: money(pick(row, "current")),
+    rate: optionalNumber(pick(row, "rate")),
+    compounding: oneOf(pick(row, "compounding"), SAVINGS_COMPOUNDING, "quarterly"),
+    payout: oneOf(pick(row, "payout"), SAVINGS_PAYOUT, "cumulative"),
+    startDate: text(pick(row, "startDate", "start_date")),
+    tenureMonths: optionalInt(pick(row, "tenureMonths", "tenure_months")),
+    maturityDate: text(pick(row, "maturityDate", "maturity_date")),
+    maturityAmount: optionalNumber(pick(row, "maturityAmount", "maturity_amount")),
+    taxSaver: flag(pick(row, "taxSaver", "tax_saver")),
+    seniorCitizen: flag(pick(row, "seniorCitizen", "senior_citizen")),
+    autoRenew: oneOf(pick(row, "autoRenew", "auto_renew"), SAVINGS_AUTO_RENEW, "none"),
+    status: oneOf(pick(row, "status"), SAVINGS_STATUSES, "active"),
+    renewedFromId: text(pick(row, "renewedFromId", "renewed_from_id")),
+    closedOn: text(pick(row, "closedOn", "closed_on")),
+    note: text(pick(row, "note")),
+    ...stamps(row),
+  };
+}
+
+function normalizeWealthEvent(row: JsonRecord): WealthEvent {
+  return {
+    id: text(pick(row, "id")),
+    entityType: oneOf(pick(row, "entityType", "entity_type"), WEALTH_ENTITY_TYPES, "savings"),
+    entityId: text(pick(row, "entityId", "entity_id")),
+    eventType: oneOf(pick(row, "eventType", "event_type"), WEALTH_EVENT_TYPES, "open"),
+    effectiveDate: text(pick(row, "effectiveDate", "effective_date")),
+    amount: money(pick(row, "amount")),
+    balanceAfter: money(pick(row, "balanceAfter", "balance_after")),
+    rateAfter: optionalNumber(pick(row, "rateAfter", "rate_after")),
+    maturityDateAfter: text(pick(row, "maturityDateAfter", "maturity_date_after")),
+    openedSavingsId: text(pick(row, "openedSavingsId", "opened_savings_id")),
+    note: text(pick(row, "note")),
+    ...stamps(row),
+  };
+}
+
+function normalizeWealthPoint(row: JsonRecord): WealthPoint {
+  return {
+    period: text(pick(row, "period")),
+    total: money(pick(row, "total")),
+    lines: rows(pick(row, "lines")).map((line) => ({
+      entityType: text(pick(line, "entityType", "entity_type")),
+      entityId: text(pick(line, "entityId", "entity_id")),
+      name: text(pick(line, "name")),
+      kind: text(pick(line, "kind")),
+      amount: money(pick(line, "amount")),
+    })),
+  };
+}
+
+function normalizeTimeline(value: unknown): WealthTimeline {
+  const row = isRecord(value) ? value : {};
+  return {
+    months: rows(pick(row, "months"))
+      .map(normalizeWealthPoint)
+      .filter((item) => item.period),
+    years: rows(pick(row, "years"))
+      .map(normalizeWealthPoint)
+      .filter((item) => item.period),
   };
 }
 
@@ -477,6 +587,11 @@ export function normalizeBook(payload: unknown): Books {
   }
   return {
     positions: rows(pick(row, "positions")).map(normalizePosition).filter((item) => item.id),
+    savings: rows(pick(row, "savings")).map(normalizeSavings).filter((item) => item.id),
+    wealthEvents: rows(pick(row, "wealthEvents", "wealth_events"))
+      .map(normalizeWealthEvent)
+      .filter((item) => item.id && item.entityId),
+    wealthTimeline: normalizeTimeline(pick(row, "wealthTimeline", "wealth_timeline")),
     retirement: rows(pick(row, "retirement")).map(normalizeRetirement).filter((item) => item.id),
     liabilities: rows(pick(row, "liabilities")).map(normalizeLiability).filter((item) => item.id),
     liabilityEvents: rows(pick(row, "liabilityEvents", "liability_events"))
@@ -772,6 +887,22 @@ export function updateRetirement(id: string, input: RetirementInput) {
 }
 export function deleteRetirement(id: string) {
   return request("DELETE", idPath("retirement", id)).then((body) => interpret(body, normalizeRetirement, ["retirement"]));
+}
+
+export function createSavings(input: SavingsInput) {
+  return request("POST", "/v1/savings", input).then((body) => interpret(body, normalizeSavings, ["savings", "account"]));
+}
+export function updateSavings(id: string, input: SavingsInput) {
+  return request("PUT", idPath("savings", id), input).then((body) => interpret(body, normalizeSavings, ["savings", "account"]));
+}
+export function deleteSavings(id: string) {
+  return request("DELETE", idPath("savings", id)).then((body) => interpret(body, normalizeSavings, ["savings", "account"]));
+}
+export function createSavingsEvent(id: string, input: WealthEventInput) {
+  return request("POST", `${idPath("savings", id)}/events`, input);
+}
+export function createPositionEvent(id: string, input: WealthEventInput) {
+  return request("POST", `${idPath("positions", id)}/events`, input);
 }
 
 export function createLiability(input: LiabilityInput) {

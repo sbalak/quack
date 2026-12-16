@@ -30,6 +30,7 @@ func recordBalance(ctx context.Context, tx sqlTx, userID, entityType, entityID, 
 	}{
 		{plan.CurrentDay(at), "day"},
 		{plan.CurrentMonth(at), "month"},
+		{plan.CurrentYear(at), "year"},
 	}
 	for _, period := range periods {
 		if _, err := tx.Exec(ctx, `

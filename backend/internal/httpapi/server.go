@@ -113,6 +113,12 @@ func newRouter(h *handler) http.Handler {
 			r.Post("/positions", handleCreate(h, h.store.CreatePosition))
 			r.Put("/positions/{id}", handleUpdate(h, h.store.UpdatePosition))
 			r.Delete("/positions/{id}", handleDelete(h, h.store.DeletePosition))
+			r.Post("/positions/{id}/events", h.createPositionEvent)
+
+			r.Post("/savings", handleCreate(h, h.store.CreateSavings))
+			r.Put("/savings/{id}", handleUpdate(h, h.store.UpdateSavings))
+			r.Delete("/savings/{id}", handleDelete(h, h.store.DeleteSavings))
+			r.Post("/savings/{id}/events", h.createSavingsEvent)
 
 			r.Post("/retirement", handleCreate(h, h.store.CreateRetirement))
 			r.Put("/retirement/{id}", handleUpdate(h, h.store.UpdateRetirement))
@@ -428,6 +434,40 @@ func (h *handler) deleteSubscriptionPayment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, sub)
+}
+
+func (h *handler) createPositionEvent(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.pathID(w, r)
+	if !ok {
+		return
+	}
+	var body store.WealthEventInput
+	if !h.decode(w, r, &body) {
+		return
+	}
+	out, err := h.store.CreatePositionEvent(r.Context(), bookOwnerID(r.Context()), id, body)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+func (h *handler) createSavingsEvent(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.pathID(w, r)
+	if !ok {
+		return
+	}
+	var body store.WealthEventInput
+	if !h.decode(w, r, &body) {
+		return
+	}
+	out, err := h.store.CreateSavingsEvent(r.Context(), bookOwnerID(r.Context()), id, body)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (h *handler) createLiabilityEvent(w http.ResponseWriter, r *http.Request) {

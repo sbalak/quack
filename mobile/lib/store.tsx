@@ -16,6 +16,8 @@ import type {
   Me,
   PositionInput,
   RetirementInput,
+  SavingsInput,
+  WealthEventInput,
   ScenarioInput,
   ScenarioPlacement,
   SharingMember,
@@ -38,6 +40,10 @@ type Store = Books & {
   leaveSharedBook: () => Promise<void>;
   savePosition: (input: PositionInput, id?: string) => Promise<void>;
   deletePosition: (id: string) => Promise<void>;
+  createPositionEvent: (id: string, input: WealthEventInput) => Promise<void>;
+  saveSavings: (input: SavingsInput, id?: string) => Promise<void>;
+  deleteSavings: (id: string) => Promise<void>;
+  createSavingsEvent: (id: string, input: WealthEventInput) => Promise<void>;
   saveRetirement: (input: RetirementInput, id?: string) => Promise<void>;
   deleteRetirement: (id: string) => Promise<void>;
   saveLiability: (input: LiabilityInput, id?: string) => Promise<void>;
@@ -85,6 +91,9 @@ type Store = Books & {
 
 const empty: Books = {
   positions: [],
+  savings: [],
+  wealthEvents: [],
+  wealthTimeline: { months: [], years: [] },
   retirement: [],
   liabilities: [],
   liabilityEvents: [],
@@ -271,6 +280,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   async function savePosition(input: PositionInput, id?: string) {
     if (!id) {
       takeWrite(await api.createPosition(input), (row) => update((current) => ({ ...current, positions: withRow(current.positions, row) })));
+      await reload().catch(() => undefined);
       return;
     }
     const existing = booksRef.current.positions.find((item) => item.id === id);
@@ -278,15 +288,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await api.updatePosition(id, input),
       (row) => update((current) => ({ ...current, positions: withRow(current.positions, row) })),
       () => {
-        if (existing) update((current) => ({ ...current, positions: withRow(current.positions, { ...existing, ...input }) }));
+        if (existing) update((current) => ({ ...current, positions: withRow(current.positions, { ...existing, ...input, status: existing.status }) }));
       },
     );
+    await reload().catch(() => undefined);
   }
 
   async function deletePosition(id: string) {
     finishDelete(await api.deletePosition(id), () =>
       update((current) => ({ ...current, positions: withoutId(current.positions, id) })),
     );
+    await reload().catch(() => undefined);
+  }
+
+  async function createPositionEvent(id: string, input: WealthEventInput) {
+    await api.createPositionEvent(id, input);
+    await reload();
+  }
+
+  async function saveSavings(input: SavingsInput, id?: string) {
+    if (!id) {
+      takeWrite(await api.createSavings(input), (row) => update((current) => ({ ...current, savings: withRow(current.savings, row) })));
+    } else {
+      const existing = booksRef.current.savings.find((item) => item.id === id);
+      takeWrite(
+        await api.updateSavings(id, input),
+        (row) => update((current) => ({ ...current, savings: withRow(current.savings, row) })),
+        () => {
+          if (existing) update((current) => ({ ...current, savings: withRow(current.savings, { ...existing, ...input, status: existing.status, renewedFromId: existing.renewedFromId, closedOn: existing.closedOn }) }));
+        },
+      );
+    }
+    await reload().catch(() => undefined);
+  }
+
+  async function deleteSavings(id: string) {
+    finishDelete(await api.deleteSavings(id), () =>
+      update((current) => ({ ...current, savings: withoutId(current.savings, id) })),
+    );
+    await reload().catch(() => undefined);
+  }
+
+  async function createSavingsEvent(id: string, input: WealthEventInput) {
+    await api.createSavingsEvent(id, input);
+    await reload();
   }
 
   async function saveRetirement(input: RetirementInput, id?: string) {
@@ -294,6 +339,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       takeWrite(await api.createRetirement(input), (row) =>
         update((current) => ({ ...current, retirement: withRow(current.retirement, row) })),
       );
+      await reload().catch(() => undefined);
       return;
     }
     const existing = booksRef.current.retirement.find((item) => item.id === id);
@@ -304,6 +350,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (existing) update((current) => ({ ...current, retirement: withRow(current.retirement, { ...existing, ...input }) }));
       },
     );
+    await reload().catch(() => undefined);
   }
 
   async function deleteRetirement(id: string) {
@@ -866,6 +913,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     pinnedScenarioId,
     savePosition,
     deletePosition,
+    createPositionEvent,
+    saveSavings,
+    deleteSavings,
+    createSavingsEvent,
     saveRetirement,
     deleteRetirement,
     saveLiability,

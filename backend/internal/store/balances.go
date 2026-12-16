@@ -2,9 +2,9 @@ package store
 
 import (
 	"context"
-	"time"
 
 	"quack/server/internal/money"
+	"quack/server/internal/plan"
 )
 
 func (s *Store) CreatePosition(ctx context.Context, userID string, in PositionInput) (Position, error) {
@@ -16,6 +16,7 @@ func (s *Store) CreatePosition(ctx context.Context, userID string, in PositionIn
 	if err != nil {
 		return Position{}, err
 	}
+	today := plan.TodayIST(s.clock())
 	var out Position
 	err = s.tx(ctx, func(tx sqlTx) error {
 		row := tx.QueryRow(ctx, `
@@ -28,7 +29,17 @@ func (s *Store) CreatePosition(ctx context.Context, userID string, in PositionIn
 		if scanErr != nil {
 			return scanErr
 		}
-		return recordBalance(ctx, tx, userID, "position", id, "current", in.Current, nil, time.Now(), "manual")
+		if _, scanErr = insertWealthEvent(ctx, tx, userID, WealthEvent{
+			EntityType:    "position",
+			EntityID:      id,
+			EventType:     "open",
+			EffectiveDate: today,
+			Amount:        in.Current,
+			BalanceAfter:  in.Current,
+		}); scanErr != nil {
+			return scanErr
+		}
+		return recordBalance(ctx, tx, userID, "position", id, "current", in.Current, nil, s.clock(), "manual")
 	})
 	return out, err
 }
@@ -41,29 +52,55 @@ func (s *Store) UpdatePosition(ctx context.Context, userID, id string, in Positi
 	if err != nil {
 		return Position{}, err
 	}
+	today := plan.TodayIST(s.clock())
 	var out Position
 	err = s.tx(ctx, func(tx sqlTx) error {
-		prev, err := lockMoney(ctx, tx, `SELECT [current] FROM positions WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, id, userID)
+		existing, err := scanPosition(tx.QueryRow(ctx, `
+			SELECT `+positionCols+` FROM positions WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, id, userID))
 		if err != nil {
 			return err
 		}
+		status := existing.Status
+		if status == "" {
+			status = "active"
+		}
+		if in.Current.Paise() > 0 && status == "withdrawn" {
+			status = "active"
+		}
 		row := tx.QueryRow(ctx, `
 			UPDATE positions
-			SET kind = ?, name = ?, invested = ?, [current] = ?, sip = ?, updated_at = SYSUTCDATETIME()
+			SET kind = ?, name = ?, invested = ?, [current] = ?, sip = ?, status = ?, updated_at = SYSUTCDATETIME()
 			OUTPUT `+insertedCols(positionCols)+`
 			WHERE id = ? AND user_id = ?`,
-			in.Kind, in.Name, in.Invested.String(), in.Current.String(), in.SIP.String(), id, userID)
+			in.Kind, in.Name, in.Invested.String(), in.Current.String(), in.SIP.String(), status, id, userID)
 		out, err = scanPosition(row)
 		if err != nil {
 			return err
 		}
-		return recordBalance(ctx, tx, userID, "position", id, "current", in.Current, &prev, time.Now(), "manual")
+		if existing.Current.Equal(in.Current) {
+			return nil
+		}
+		if err := ensureOpeningBalance(ctx, tx, userID, "position", id, existing.CreatedAt, existing.Current, today); err != nil {
+			return err
+		}
+		if _, err := insertWealthEvent(ctx, tx, userID, WealthEvent{
+			EntityType:    "position",
+			EntityID:      id,
+			EventType:     "value_update",
+			EffectiveDate: today,
+			Amount:        in.Current,
+			BalanceAfter:  in.Current,
+		}); err != nil {
+			return err
+		}
+		prev := existing.Current
+		return recordBalance(ctx, tx, userID, "position", id, "current", in.Current, &prev, s.clock(), "value_update")
 	})
 	return out, err
 }
 
 func (s *Store) DeletePosition(ctx context.Context, userID, id string) error {
-	return s.deleteEntity(ctx, userID, id, "position", `DELETE FROM positions WHERE id = ? AND user_id = ?`)
+	return s.deleteWealthEntity(ctx, userID, id, "position", `DELETE FROM positions WHERE id = ? AND user_id = ?`)
 }
 
 func (s *Store) CreateRetirement(ctx context.Context, userID string, in RetirementInput) (Retirement, error) {
@@ -75,6 +112,7 @@ func (s *Store) CreateRetirement(ctx context.Context, userID string, in Retireme
 	if err != nil {
 		return Retirement{}, err
 	}
+	today := plan.TodayIST(s.clock())
 	var out Retirement
 	err = s.tx(ctx, func(tx sqlTx) error {
 		row := tx.QueryRow(ctx, `
@@ -86,7 +124,17 @@ func (s *Store) CreateRetirement(ctx context.Context, userID string, in Retireme
 		if scanErr != nil {
 			return scanErr
 		}
-		return recordBalance(ctx, tx, userID, "retirement", id, "balance", in.Balance, nil, time.Now(), "manual")
+		if _, scanErr = insertWealthEvent(ctx, tx, userID, WealthEvent{
+			EntityType:    "retirement",
+			EntityID:      id,
+			EventType:     "open",
+			EffectiveDate: today,
+			Amount:        in.Balance,
+			BalanceAfter:  in.Balance,
+		}); scanErr != nil {
+			return scanErr
+		}
+		return recordBalance(ctx, tx, userID, "retirement", id, "balance", in.Balance, nil, s.clock(), "manual")
 	})
 	return out, err
 }
@@ -99,9 +147,11 @@ func (s *Store) UpdateRetirement(ctx context.Context, userID, id string, in Reti
 	if err != nil {
 		return Retirement{}, err
 	}
+	today := plan.TodayIST(s.clock())
 	var out Retirement
 	err = s.tx(ctx, func(tx sqlTx) error {
-		prev, err := lockMoney(ctx, tx, `SELECT balance FROM retirement WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, id, userID)
+		existing, err := scanRetirement(tx.QueryRow(ctx, `
+			SELECT `+retirementCols+` FROM retirement WITH (UPDLOCK, ROWLOCK) WHERE id = ? AND user_id = ?`, id, userID))
 		if err != nil {
 			return err
 		}
@@ -113,13 +163,30 @@ func (s *Store) UpdateRetirement(ctx context.Context, userID, id string, in Reti
 		if err != nil {
 			return err
 		}
-		return recordBalance(ctx, tx, userID, "retirement", id, "balance", in.Balance, &prev, time.Now(), "manual")
+		if existing.Balance.Equal(in.Balance) {
+			return nil
+		}
+		if err := ensureOpeningBalance(ctx, tx, userID, "retirement", id, existing.CreatedAt, existing.Balance, today); err != nil {
+			return err
+		}
+		if _, err := insertWealthEvent(ctx, tx, userID, WealthEvent{
+			EntityType:    "retirement",
+			EntityID:      id,
+			EventType:     "value_update",
+			EffectiveDate: today,
+			Amount:        in.Balance,
+			BalanceAfter:  in.Balance,
+		}); err != nil {
+			return err
+		}
+		prev := existing.Balance
+		return recordBalance(ctx, tx, userID, "retirement", id, "balance", in.Balance, &prev, s.clock(), "value_update")
 	})
 	return out, err
 }
 
 func (s *Store) DeleteRetirement(ctx context.Context, userID, id string) error {
-	return s.deleteEntity(ctx, userID, id, "retirement", `DELETE FROM retirement WHERE id = ? AND user_id = ?`)
+	return s.deleteWealthEntity(ctx, userID, id, "retirement", `DELETE FROM retirement WHERE id = ? AND user_id = ?`)
 }
 
 func nullableMoney(m *money.Money) any {

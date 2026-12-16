@@ -22,6 +22,8 @@ var resetBookTables = []string{
 	"liability_events",
 	"liabilities",
 	"retirement",
+	"wealth_events",
+	"savings_accounts",
 	"positions",
 	"balance_events",
 	"period_rollups",

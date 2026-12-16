@@ -12,6 +12,12 @@ type routeStore interface {
 	CreatePosition(ctx context.Context, userID string, in store.PositionInput) (store.Position, error)
 	UpdatePosition(ctx context.Context, userID, id string, in store.PositionInput) (store.Position, error)
 	DeletePosition(ctx context.Context, userID, id string) error
+	CreatePositionEvent(ctx context.Context, userID, positionID string, in store.WealthEventInput) (store.PositionEventResult, error)
+
+	CreateSavings(ctx context.Context, userID string, in store.SavingsInput) (store.SavingsAccount, error)
+	UpdateSavings(ctx context.Context, userID, id string, in store.SavingsInput) (store.SavingsAccount, error)
+	DeleteSavings(ctx context.Context, userID, id string) error
+	CreateSavingsEvent(ctx context.Context, userID, savingsID string, in store.WealthEventInput) (store.SavingsEventResult, error)
 
 	CreateRetirement(ctx context.Context, userID string, in store.RetirementInput) (store.Retirement, error)
 	UpdateRetirement(ctx context.Context, userID, id string, in store.RetirementInput) (store.Retirement, error)

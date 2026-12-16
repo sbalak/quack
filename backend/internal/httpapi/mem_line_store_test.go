@@ -42,6 +42,19 @@ func (t *testLineStore) UpdatePosition(context.Context, string, string, store.Po
 	return store.Position{}, t.memNotImpl()
 }
 func (t *testLineStore) DeletePosition(context.Context, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) CreatePositionEvent(context.Context, string, string, store.WealthEventInput) (store.PositionEventResult, error) {
+	return store.PositionEventResult{}, t.memNotImpl()
+}
+func (t *testLineStore) CreateSavings(context.Context, string, store.SavingsInput) (store.SavingsAccount, error) {
+	return store.SavingsAccount{}, t.memNotImpl()
+}
+func (t *testLineStore) UpdateSavings(context.Context, string, string, store.SavingsInput) (store.SavingsAccount, error) {
+	return store.SavingsAccount{}, t.memNotImpl()
+}
+func (t *testLineStore) DeleteSavings(context.Context, string, string) error { return t.memNotImpl() }
+func (t *testLineStore) CreateSavingsEvent(context.Context, string, string, store.WealthEventInput) (store.SavingsEventResult, error) {
+	return store.SavingsEventResult{}, t.memNotImpl()
+}
 
 func (t *testLineStore) CreateRetirement(context.Context, string, store.RetirementInput) (store.Retirement, error) {
 	return store.Retirement{}, t.memNotImpl()

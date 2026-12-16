@@ -61,6 +61,19 @@ func CurrentDay(now time.Time) string {
 	return now.In(india).Format("2006-01-02")
 }
 
+func CurrentYear(now time.Time) string {
+	return now.In(india).Format("2006")
+}
+
+// AddMonthsDay returns the calendar date months after day (YYYY-MM-DD).
+func AddMonthsDay(day string, months int) (string, error) {
+	if err := ParseDay(day); err != nil {
+		return "", err
+	}
+	parsed, _ := time.Parse("2006-01-02", day)
+	return parsed.AddDate(0, months, 0).Format("2006-01-02"), nil
+}
+
 // TodayIST returns the YYYY-MM-DD calendar date in fixed IST (UTC+05:30).
 func TodayIST(now time.Time) string {
 	return now.In(ISTLocation).Format("2006-01-02")

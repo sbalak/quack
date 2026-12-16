@@ -60,6 +60,14 @@ export function historyPayloads(input: HistoryWrite): {
         metric: input.field,
         amount: input.amount,
       },
+      {
+        period: String(at.getFullYear()),
+        periodKind: "year" as PeriodKind,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        metric: input.field,
+        amount: input.amount,
+      },
     ],
   };
 }
