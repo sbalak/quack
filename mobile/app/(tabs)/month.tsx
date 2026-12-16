@@ -56,6 +56,24 @@ import {
 import type { Cadence, Commitment, Direction, ForecastMode, LineCategory, LineGroup, TemplateLine } from "../../lib/types";
 import { CADENCE_LABEL, SUBSCRIPTION_CADENCE_LABEL } from "../../lib/types";
 
+function upcomingNote(lines: TemplateLine[]): string {
+  const groups = new Map<string, string[]>();
+  for (const line of lines) {
+    const start = lineStartMonth(line);
+    if (!start) continue;
+    const names = groups.get(start) ?? [];
+    names.push(line.name);
+    groups.set(start, names);
+  }
+  const parts = [...groups.entries()]
+    .sort((a, b) => monthIndex(a[0]) - monthIndex(b[0]))
+    .map(([month, names]) => {
+      const verb = names.length === 1 ? "starts" : "start";
+      return `${names.join(", ")} ${verb} ${formatMonth(month)}`;
+    });
+  return `Coming up: ${parts.join(". ")}. Not in this month's surplus.`;
+}
+
 /** Call out a start that is later than the book’s first month. Lines from the beginning stay “every month”. */
 function planTiming(line: TemplateLine, viewingMonth: string, bookStart: string): string {
   const start = lineStartMonth(line);
@@ -218,6 +236,16 @@ export default function MonthScreen() {
   const newLineGroup = pickerCategories.find((item) => !isIncomeGroup(store.categories, item.key))?.key ?? "income";
   const incomeRows = effective.filter((item) => isIncomeGroup(store.categories, item.group));
   const expenseGroups = categoriesOrBuiltin(store.categories).filter((group) => !isIncomeGroup(store.categories, group.key));
+  const upcoming = [...store.lines]
+    .filter((line) => {
+      const start = lineStartMonth(line);
+      return Boolean(start && isMonth(start) && monthIndex(start) > monthIndex(activeMonth));
+    })
+    .sort(
+      (a, b) =>
+        monthIndex(lineStartMonth(a)) - monthIndex(lineStartMonth(b)) || a.name.localeCompare(b.name),
+    );
+  const upcomingIncome = upcoming.filter((line) => isIncomeGroup(store.categories, line.group));
 
   function beginRename(group: LineCategory) {
     setAddingCategory(false);
@@ -348,6 +376,27 @@ export default function MonthScreen() {
     });
   }
 
+  function renderUpcomingLines(rows: TemplateLine[], alreadyShown: number) {
+    return rows.map((item, index) => {
+      const start = lineStartMonth(item);
+      return (
+        <View key={item.id} style={styles.lineItem}>
+          <RowButton
+            divider={alreadyShown + index > 0}
+            title={item.name}
+            detail={`Coming up · Starts ${formatMonth(start)}. Not in this month's surplus.`}
+            meta={formatInr(item.amount)}
+            onPress={() => {
+              setLineNotice("");
+              setLineBusy(false);
+              setLine(item);
+            }}
+          />
+        </View>
+      );
+    });
+  }
+
   return (
     <Screen>
       <View style={styles.switcher}>
@@ -404,7 +453,7 @@ export default function MonthScreen() {
         </View>
       )}
 
-      {bareMonth ? (
+      {bareMonth && upcoming.length === 0 ? (
         <Card>
           <EmptyState
             title="No surplus yet"
@@ -427,6 +476,7 @@ export default function MonthScreen() {
             <Muted>Occasional receipts stay out until you place them in a scenario on Dashboard.</Muted>
           )}
           {!isFuture ? <Muted>Surplus stays on the plan. Paid amounts are a check against it. Spend logging stays separate.</Muted> : null}
+          {upcoming.length > 0 ? <Muted>{upcomingNote(upcoming)}</Muted> : null}
           {notice ? (
             <Text style={notice.startsWith("Paid set") ? styles.successNotice : styles.notice}>{notice}</Text>
           ) : null}
@@ -437,7 +487,7 @@ export default function MonthScreen() {
         <ComparisonChart title="Compare across months" defaultExpanded={false} endMonth={isFuture ? now : activeMonth} />
       ) : null}
 
-      {planned.length === 0 && !bareMonth ? (
+      {planned.length === 0 && upcoming.length === 0 && !bareMonth ? (
         <Card>
           <EmptyState
             title="No income or expense lines in this month"
@@ -451,10 +501,13 @@ export default function MonthScreen() {
           <Muted>{INCOME_SECTION_HELP}</Muted>
         </View>
         <Card>
-          {incomeRows.length === 0 ? (
+          {incomeRows.length === 0 && upcomingIncome.length === 0 ? (
             <EmptyState title="No income this month" body="Add a monthly line and choose Income. Salary is the usual starting point." />
           ) : (
-            renderPlanLines(incomeRows, false)
+            <>
+              {renderPlanLines(incomeRows, false)}
+              {renderUpcomingLines(upcomingIncome, incomeRows.length)}
+            </>
           )}
         </Card>
       </Section>
@@ -466,7 +519,8 @@ export default function MonthScreen() {
         {categoryNotice && !addingCategory ? <Text style={styles.notice}>{categoryNotice}</Text> : null}
         {expenseGroups.every((group) => {
           const rows = effective.filter((item) => item.group === group.key);
-          return !showExpenseCategory(group, rows.length > 0);
+          const later = upcoming.some((line) => line.group === group.key);
+          return !showExpenseCategory(group, rows.length > 0 || later);
         }) ? (
           <Card>
             <EmptyState
@@ -477,7 +531,8 @@ export default function MonthScreen() {
         ) : null}
         {expenseGroups.map((group) => {
           const rows = effective.filter((item) => item.group === group.key);
-          if (!showExpenseCategory(group, rows.length > 0)) return null;
+          const later = upcoming.filter((line) => line.group === group.key);
+          if (!showExpenseCategory(group, rows.length > 0 || later.length > 0)) return null;
           const renaming = renamingCategoryId === group.id;
           return (
             <View key={group.key} style={styles.categoryBlock}>
@@ -571,10 +626,13 @@ export default function MonthScreen() {
                 </View>
               ) : null}
               <Card>
-                {rows.length === 0 ? (
+                {rows.length === 0 && later.length === 0 ? (
                   <EmptyState title="No items yet" body="Add a monthly line and choose this category." />
                 ) : (
-                  renderPlanLines(rows, true)
+                  <>
+                    {renderPlanLines(rows, true)}
+                    {renderUpcomingLines(later, rows.length)}
+                  </>
                 )}
               </Card>
             </View>
