@@ -56,6 +56,15 @@ import {
 import type { Cadence, Commitment, Direction, ForecastMode, LineCategory, LineGroup, TemplateLine } from "../../lib/types";
 import { CADENCE_LABEL, SUBSCRIPTION_CADENCE_LABEL } from "../../lib/types";
 
+/** Call out a start that is later than the book’s first month. Lines from the beginning stay “every month”. */
+function planTiming(line: TemplateLine, viewingMonth: string, bookStart: string): string {
+  const start = lineStartMonth(line);
+  if (!start || !isMonth(start) || !isMonth(viewingMonth) || !isMonth(bookStart)) return "";
+  if (monthIndex(start) <= monthIndex(bookStart)) return "";
+  const label = formatMonth(start);
+  return start === viewingMonth ? `Starts ${label}` : `Since ${label}`;
+}
+
 function lineFieldsPlanFor(categories: { key: string; label: string }[]): Field[] {
   return [
     { key: "name", label: "Name", kind: "text" },
@@ -271,17 +280,25 @@ export default function MonthScreen() {
           baseline.amount)
         : item.amount;
       const logged = expense ? loggedAmount(store.spends, activeMonth, item.id) : 0;
+      const timing = planTiming(baseline ?? item, activeMonth, startMonth);
       const detail = expense
-        ? `Plan ${formatInr(planAmount)}${override ? " this month" : ""}${
-            paid ? ` · Paid ${formatInr(paid.amount)}` : ""
-          }${logged > 0 ? ` · Logged ${formatInr(logged)}` : ""}`
+        ? [
+            timing,
+            `Plan ${formatInr(planAmount)}${override ? " this month" : ""}`,
+            paid ? `Paid ${formatInr(paid.amount)}` : "",
+            logged > 0 ? `Logged ${formatInr(logged)}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : effectiveMode === "paid"
-          ? paid
-            ? `Paid · plan ${formatInr(planAmount)}`
-            : "Using plan (no paid yet)"
+          ? [timing, paid ? `Paid · plan ${formatInr(planAmount)}` : "Using plan (no paid yet)"].filter(Boolean).join(" · ")
           : override && baseline
-            ? `This month · usual ${formatInr(baseline.amount)}`
-            : "Every month";
+            ? [timing, `This month · usual ${formatInr(baseline.amount)}`].filter(Boolean).join(" · ")
+            : timing
+              ? timing.startsWith("Starts ")
+                ? `${timing}, then every month`
+                : `Every month · ${timing}`
+              : "Every month";
       return (
         <View key={item.id} style={styles.lineItem}>
           <RowButton

@@ -250,8 +250,8 @@ const styles = StyleSheet.create({
   memberList: {
     width: "100%",
     minWidth: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
     marginTop: 2,
     paddingTop: 6,
     overflow: "hidden",
@@ -268,8 +268,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   memberRowDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
     paddingTop: 10,
   },
   memberCopy: {

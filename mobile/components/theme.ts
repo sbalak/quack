@@ -44,6 +44,8 @@ export const colors = {
   field: "#FFFFFF",
   /** Warm border dark enough to outline a field on white, ivory, or yellow */
   fieldBorder: "#8C7468",
+  /** Rule between stacked rows so one item doesn’t run into the next */
+  divider: "#A68474",
   borderGold: "#FFD400",
   /** Soft blush ink on dark hero surfaces */
   onDeepMuted: "#F5D4E0",

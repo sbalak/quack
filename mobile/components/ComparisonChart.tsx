@@ -729,8 +729,8 @@ const styles = StyleSheet.create({
   },
   detailCard: {
     gap: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
     paddingTop: 12,
   },
   detailHeader: {

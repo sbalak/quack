@@ -385,19 +385,6 @@ export const PAY_MODE_LABEL: Record<CardPayMode, string> = {
 
 export const SUBSCRIPTION_APPS = ["Spotify", "Amazon", "Netflix"] as const;
 
-export const SPEND_APP_OPTIONS = [
-  "Zepto",
-  "Instamart",
-  "Swiggy",
-  "Zomato",
-  "Apollo 24x7",
-  "Ajio",
-  "Spotify",
-  "Amazon",
-  "Netflix",
-  "Hotstar",
-] as const;
-
 export const SUBSCRIPTION_CADENCE_LABEL: Record<SubscriptionCadence, string> = {
   monthly: "Monthly",
   quarterly: "Quarterly",

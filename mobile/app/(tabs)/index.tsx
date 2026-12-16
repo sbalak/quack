@@ -225,8 +225,8 @@ export default function DashboardScreen() {
             {advice.length === 0 ? (
               <EmptyState title="Nothing to flag" body="This month’s plan has no shortfall, card pressure, or uncovered bill." />
             ) : (
-              advice.map((line) => (
-                <Text key={line} style={styles.advice}>
+              advice.map((line, index) => (
+                <Text key={line} style={[styles.advice, index > 0 && styles.adviceDivider]}>
                   {line}
                 </Text>
               ))
@@ -466,6 +466,12 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   advice: { color: colors.ink, fontSize: 14, lineHeight: 21, fontFamily: fonts.ui },
+  adviceDivider: {
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+    marginTop: 8,
+    paddingTop: 8,
+  },
   split: {
     width: "100%",
     minWidth: 0,
@@ -475,8 +481,8 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   splitDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
     paddingTop: 7,
   },
   label: { flex: 1, minWidth: 0, color: colors.ink, fontSize: 14, lineHeight: 20, fontFamily: fonts.ui },

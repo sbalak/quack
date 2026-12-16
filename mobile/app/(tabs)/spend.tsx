@@ -21,7 +21,7 @@ import { currentMonth, formatMonth } from "../../lib/months";
 import { useStore } from "../../lib/store";
 import type { LineCategory, PaidVia } from "../../lib/types";
 import { paidViaLabel } from "../../lib/paidVia";
-import { SPEND_APP_OPTIONS } from "../../lib/types";
+import { isStandardOrSavedApp, STANDARD_SPEND_APPS, userSpendApps } from "../../lib/spendApps";
 
 function isDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -40,6 +40,7 @@ export default function SpendScreen() {
   const [lineId, setLineId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [appTag, setAppTag] = useState("");
+  const [appDraft, setAppDraft] = useState<string | null>(null);
   const [paidVia, setPaidVia] = useState<PaidVia>("");
   const [showMore, setShowMore] = useState(false);
   const [notice, setNotice] = useState("");
@@ -98,6 +99,13 @@ export default function SpendScreen() {
     }
     return [...set].sort();
   }, [spends]);
+  const yourApps = useMemo(() => userSpendApps(spends.map((spend) => spend.appTag)), [spends]);
+  const appInput = appDraft ?? (isStandardOrSavedApp(appTag, yourApps) ? "" : appTag);
+
+  function selectApp(next: string) {
+    setAppDraft(null);
+    setAppTag((current) => (current.trim().toLowerCase() === next.trim().toLowerCase() ? "" : next));
+  }
 
   const usedRails = useMemo(() => {
     const set = new Set<Exclude<PaidVia, "">>();
@@ -114,6 +122,7 @@ export default function SpendScreen() {
     setLineId(null);
     setNote("");
     setAppTag("");
+    setAppDraft(null);
     setPaidVia("");
     setShowMore(false);
     setNotice("");
@@ -129,6 +138,7 @@ export default function SpendScreen() {
     setLineId(spend.lineId);
     setNote(spend.note);
     setAppTag(spend.appTag || "");
+    setAppDraft(null);
     setPaidVia(spend.paidVia || "");
     setShowMore(Boolean(spend.appTag || spend.paidVia));
     setNotice("Editing this spend above — change fields, then Save.");
@@ -566,21 +576,22 @@ export default function SpendScreen() {
           {showMore ? (
             <View style={styles.moreBox}>
               <Text style={styles.label}>App</Text>
+              <Muted>Amazon is the usual app. A name you add is only on your book, and shows here after you log it.</Muted>
               <View style={styles.chips}>
                 <Pressable
                   disabled={saving}
-                  onPress={() => setAppTag("")}
-                  style={[styles.chip, appTag === "" && styles.chipOn, saving && styles.disabled]}
+                  onPress={() => selectApp("")}
+                  style={[styles.chip, appTag.trim() === "" && styles.chipOn, saving && styles.disabled]}
                 >
-                  <Text style={[styles.chipText, appTag === "" && styles.chipTextOn]}>None</Text>
+                  <Text style={[styles.chipText, appTag.trim() === "" && styles.chipTextOn]}>None</Text>
                 </Pressable>
-                {SPEND_APP_OPTIONS.map((app) => {
-                  const on = appTag === app;
+                {STANDARD_SPEND_APPS.map((app) => {
+                  const on = appTag.trim().toLowerCase() === app.toLowerCase();
                   return (
                     <Pressable
                       key={app}
                       disabled={saving}
-                      onPress={() => setAppTag(app)}
+                      onPress={() => selectApp(app)}
                       style={[styles.chip, on && styles.chipOn, saving && styles.disabled]}
                     >
                       <Text style={[styles.chipText, on && styles.chipTextOn]}>{app}</Text>
@@ -588,11 +599,34 @@ export default function SpendScreen() {
                   );
                 })}
               </View>
+              {yourApps.length > 0 ? (
+                <>
+                  <Text style={styles.label}>Your apps</Text>
+                  <View style={styles.chips}>
+                    {yourApps.map((app) => {
+                      const on = appTag.trim().toLowerCase() === app.toLowerCase();
+                      return (
+                        <Pressable
+                          key={app}
+                          disabled={saving}
+                          onPress={() => selectApp(app)}
+                          style={[styles.chip, on && styles.chipOn, saving && styles.disabled]}
+                        >
+                          <Text style={[styles.chipText, on && styles.chipTextOn]}>{app}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
               <TextInput
-                value={appTag}
-                onChangeText={setAppTag}
+                value={appInput}
+                onChangeText={(text) => {
+                  setAppDraft(text);
+                  setAppTag(text);
+                }}
                 editable={!saving}
-                placeholder="Or type a custom app"
+                placeholder="Or your own, like Zepto"
                 placeholderTextColor={colors.muted}
                 style={styles.input}
               />
@@ -881,7 +915,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     marginHorizontal: -8,
   },
-  rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, marginTop: 4, paddingTop: 8 },
+  rowDivider: { borderTopWidth: 1, borderTopColor: colors.divider, marginTop: 6, paddingTop: 10 },
   rowCopy: { flex: 1, minWidth: 0, gap: 2 },
   rowTitle: { color: colors.ink, fontSize: 15, lineHeight: 20, fontFamily: fonts.uiMedium },
   rowDetail: { color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.ui },

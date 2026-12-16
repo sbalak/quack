@@ -469,9 +469,10 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   resultDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
-    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+    marginTop: 4,
+    paddingTop: 10,
   },
   resultCopy: { flex: 1, minWidth: 0, gap: 2 },
   resultMonth: { color: colors.ink, fontSize: 15, lineHeight: 20, fontFamily: fonts.uiMedium },

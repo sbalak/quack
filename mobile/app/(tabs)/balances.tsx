@@ -59,12 +59,12 @@ export default function BalancesScreen() {
 
       <Section title="Credit cards">
         <Card>
-          {cards.map((item) => {
+          {cards.map((item, index) => {
             const due = nextCardDueLabel(item);
             const util = utilization(item);
             const auto = cardAutoPayLabel(item);
             return (
-              <View key={item.id} style={styles.cardBlock}>
+              <View key={item.id} style={[styles.cardBlock, index > 0 && styles.stackedItem]}>
                 <RowButton
                   divider={false}
                   title={item.name}
@@ -162,7 +162,7 @@ export default function BalancesScreen() {
               body="Add a loan with your remaining balance, EMI, and interest rate to track payoff, rate updates, and prepayments."
             />
           ) : null}
-          {openLoans.map((item) => {
+          {openLoans.map((item, index) => {
             const events = loanEventsFor(item.id, store.liabilityEvents);
             const sim = simulateLiability(item, events, now);
             const dueMonths = dueUnloggedMonths(item, events, now, today);
@@ -182,7 +182,7 @@ export default function BalancesScreen() {
               <Pressable
                 key={item.id}
                 onPress={() => setDetailLoanId(item.id)}
-                style={({ pressed }) => [styles.loanCard, pressed && styles.loanPressed]}
+                style={({ pressed }) => [styles.loanCard, index > 0 && styles.stackedItem, pressed && styles.loanPressed]}
               >
                 <View style={styles.loanTop}>
                   <View style={styles.loanCopy}>
@@ -325,8 +325,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.mist,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.divider,
   },
+  stackedItem: { marginTop: 10 },
   utilLabel: { color: colors.muted, fontSize: 11, lineHeight: 16, fontFamily: fonts.ui },
   closedGroup: { width: "100%", gap: 4, paddingTop: 6 },
   loanCard: {
@@ -339,7 +340,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.mist,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.divider,
   },
   loanPressed: { opacity: 0.78 },
   loanTop: {

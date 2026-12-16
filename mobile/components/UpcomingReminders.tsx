@@ -106,8 +106,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   rowDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+    marginTop: 2,
+    paddingTop: 8,
   },
   iconWrap: {
     width: 28,

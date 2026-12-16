@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 8,
   },
-  eventDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  eventDivider: { borderTopWidth: 1, borderTopColor: colors.divider, marginTop: 4, paddingTop: 10 },
   eventCopy: { flex: 1, minWidth: 0, gap: 2 },
   eventTitle: { color: colors.ink, fontSize: 14, lineHeight: 19, fontFamily: fonts.uiSemi },
   eventMeta: { color: colors.muted, fontSize: 12, lineHeight: 16, fontFamily: fonts.ui },

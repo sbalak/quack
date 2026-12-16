@@ -97,7 +97,8 @@ export default function TabLayout() {
     <Tabs
       tabBar={(props) => <QuackTabBar {...(props as unknown as CustomTabBarProps)} />}
       screenOptions={{
-        headerStyle: { backgroundColor: colors.bg },
+        headerStyle: { backgroundColor: colors.ivory },
+        headerBackground: () => <View style={styles.headerBar} />,
         headerShadowVisible: false,
         headerTintColor: colors.ink,
         headerTitleStyle: {
@@ -118,6 +119,12 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
+  headerBar: {
+    flex: 1,
+    backgroundColor: colors.ivory,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.gold,
+  },
   tabBarWrap: {
     width: "100%",
     backgroundColor: colors.ivory,
